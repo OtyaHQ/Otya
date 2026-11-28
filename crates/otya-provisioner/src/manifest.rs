@@ -122,7 +122,10 @@ impl DeploymentManifest {
         if self.schema_version != DEPLOYMENT_SCHEMA_VERSION {
             issues.push(issue(
                 "schema_version",
-                format!("expected {DEPLOYMENT_SCHEMA_VERSION}, found {}", self.schema_version),
+                format!(
+                    "expected {DEPLOYMENT_SCHEMA_VERSION}, found {}",
+                    self.schema_version
+                ),
             ));
         }
 
@@ -213,7 +216,11 @@ impl DeploymentManifest {
             }
         }
 
-        if !self.resources.iter().any(|r| r.kind == ResourceKind::Worker) {
+        if !self
+            .resources
+            .iter()
+            .any(|r| r.kind == ResourceKind::Worker)
+        {
             issues.push(issue("resources", "at least one Worker must be declared"));
         }
 
@@ -271,9 +278,7 @@ fn is_slug(value: &str, max_len: usize) -> bool {
     if !bytes[0].is_ascii_lowercase() && !bytes[0].is_ascii_digit() {
         return false;
     }
-    if !bytes[bytes.len() - 1].is_ascii_lowercase()
-        && !bytes[bytes.len() - 1].is_ascii_digit()
-    {
+    if !bytes[bytes.len() - 1].is_ascii_lowercase() && !bytes[bytes.len() - 1].is_ascii_digit() {
         return false;
     }
     bytes

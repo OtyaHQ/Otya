@@ -3,8 +3,7 @@ use otya_provisioner::{
     ResourceKind,
 };
 
-const OPOINT_MANIFEST: &str =
-    include_str!("../../../examples/deployments/opoint.otya.toml");
+const OPOINT_MANIFEST: &str = include_str!("../../../examples/deployments/opoint.otya.toml");
 
 #[test]
 fn empty_inventory_plans_only_declared_resources_for_creation() {
@@ -13,7 +12,10 @@ fn empty_inventory_plans_only_declared_resources_for_creation() {
 
     assert!(plan.safe_to_apply);
     assert_eq!(plan.resources.len(), manifest.resources.len());
-    assert!(plan.resources.iter().all(|item| item.action == PlanAction::Create));
+    assert!(plan
+        .resources
+        .iter()
+        .all(|item| item.action == PlanAction::Create));
     assert!(plan.approval_required);
 }
 
@@ -73,7 +75,8 @@ fn non_production_plans_do_not_require_production_approval() {
 #[test]
 fn provider_resource_names_are_preserved_exactly() {
     let manifest = DeploymentManifest::from_toml(OPOINT_MANIFEST).expect("manifest");
-    assert!(manifest.resources.iter().any(|r| {
-        r.kind == ResourceKind::D1Database && r.name == "opoint-primary"
-    }));
+    assert!(manifest
+        .resources
+        .iter()
+        .any(|r| { r.kind == ResourceKind::D1Database && r.name == "opoint-primary" }));
 }

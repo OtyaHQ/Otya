@@ -1,8 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::manifest::{
-    DeploymentManifest, Environment, ProviderKind, ResourceKind,
-};
+use crate::manifest::{DeploymentManifest, Environment, ProviderKind, ResourceKind};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -58,9 +56,7 @@ pub fn build_plan(manifest: &DeploymentManifest, inventory: &Inventory) -> Deplo
             let matches: Vec<&ObservedResource> = inventory
                 .resources
                 .iter()
-                .filter(|observed| {
-                    observed.kind == desired.kind && observed.name == desired.name
-                })
+                .filter(|observed| observed.kind == desired.kind && observed.name == desired.name)
                 .collect();
 
             if matches.len() == 1 {

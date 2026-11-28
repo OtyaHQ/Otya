@@ -1,8 +1,4 @@
-use std::{
-    error::Error,
-    fs,
-    path::PathBuf,
-};
+use std::{error::Error, fs, path::PathBuf};
 
 use clap::{Args, Parser, Subcommand};
 use otya_provisioner::{build_plan, DeploymentManifest, Inventory};
@@ -81,7 +77,10 @@ fn run() -> Result<(), Box<dyn Error>> {
             }
         },
         Command::Deploy { command } => match command {
-            DeployCommand::Plan { manifest, inventory } => {
+            DeployCommand::Plan {
+                manifest,
+                inventory,
+            } => {
                 let content = fs::read_to_string(&manifest)?;
                 let manifest = DeploymentManifest::from_toml(&content)?;
                 let inventory = match inventory {
