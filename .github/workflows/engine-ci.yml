@@ -87,6 +87,12 @@ jobs:
       - name: Validate example configuration
         run: cargo run -p otya-engine-cli -- config validate --file examples/otya-engine.toml
 
+      - name: Validate customer-owned deployment manifests
+        run: |
+          cargo run -p otya-engine-cli -- manifest check --file examples/deployments/opoint.otya.toml
+          cargo run -p otya-engine-cli -- manifest check --file examples/deployments/oweb.otya.toml
+          cargo run -p otya-engine-cli -- deploy plan --manifest examples/deployments/opoint.otya.toml --inventory examples/deployments/opoint-inventory.example.json
+
       - name: Build release binaries
         run: cargo build --workspace --release
 
