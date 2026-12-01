@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result};
@@ -122,7 +122,7 @@ fn run() -> Result<()> {
     Ok(())
 }
 
-fn load_manifest(path: &PathBuf) -> Result<DeploymentManifest> {
+fn load_manifest(path: &Path) -> Result<DeploymentManifest> {
     let contents = std::fs::read_to_string(path)
         .with_context(|| format!("could not read manifest at {}", path.display()))?;
     DeploymentManifest::parse(&contents)
