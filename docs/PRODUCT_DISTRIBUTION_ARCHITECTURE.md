@@ -1,182 +1,78 @@
-# Otya product distribution architecture
+# Otya product and distribution architecture
 
-**Status:** accepted product direction; implementation is staged and incomplete.  
-**Decision date:** 2026-12-01.
+**Status:** current product direction clarified on 2026-12-01. This document supersedes earlier wording that described OWeb as a separate business product.
 
-## 1. The product model
+## Product truth
 
-Otya Engine is an independently installable **application platform and runtime foundation**. It is not an operating system, a Windows replacement, a Linux distribution, a hypervisor or a hosting company.
+- **Opoint is one business-management system.** It has an Android client and an OWeb browser client. Both use the same Opoint API, business rules, authorization and system of record.
+- **OWeb is the shared web codebase and web delivery surface.** It serves the official Otya public website, the developer portal and Otya operator-console entry, as well as the browser workspace for Opoint. Those areas have separate authentication and authorization boundaries.
+- **Otya Engine is a headless application runtime/library and installation toolkit.** It does not require its own application, public website, centralized server or hosting company.
+- **Customer deployments are independent.** Each organization owns its host, database, identities, domains, secrets, backups and provider accounts. Otya supplies and updates software, not shared customer hosting.
 
-An operating system or managed host provides the machine/runtime environment. Otya Engine runs on top of that environment, or is embedded inside a host application. It supplies reusable application capabilities, stable runtime contracts, security and permission boundaries, integration adapters, packaging/install tools, configuration, diagnostics and lifecycle management.
-
-The Engine must support applications that are not made by Otya. It must not require a central Otya account, a connection to an Otya-hosted service, or a shared Otya customer database.
-
-The intended layering is:
+## Runtime and product layering
 
 ```text
-Customer-owned operating environment
-  Linux / Windows / Android host / Cloudflare / AWS / other supported host
+Customer's host / OS / provider runtime
         |
         v
-Otya Engine core + host adapter + optional local supervisor/control plane
+Otya Engine (headless core + CLI + selected host adapters)
         |
-        +---- Opoint distribution
-        |       business API + mobile app + product modules
+        v
+Opoint application server / API / product modules
         |
-        +---- OWeb distribution
-        |       companion browser website for an Opoint installation
+        +---- Opoint Android client
         |
-        +---- other third-party distributions built on Otya
+        +---- OWeb browser client
 ```
 
-The portable Rust core, a full operator installation and an Otya-powered product distribution are different deliverables. They must not be described as one executable or one oversized package.
+The Otya public web portal is a separate OWeb deployment/profile:
 
-## 2. The Engine is a platform, not an operating system
+```text
+Otya-owned hosting (e.g. Otya Cloudflare account)
+        |
+        v
+OWeb: Otya public site + developer portal + Otya operator entry
+        |
+        +---- public documentation/download links
+        +---- authenticated Otya-owned operator services
+```
 
-The Engine provides reusable building blocks such as:
+The Otya-owned portal is not a shared customer runtime or customer database. A customer local Engine console runs locally or on that customer's host. Their Cloudflare credentials are stored only in their own protected control plane.
 
-- a portable Rust core and stable, versioned APIs/SDKs;
-- application and module lifecycle contracts;
-- host adapters for supported operating environments;
-- provider/database integration interfaces and capability checks;
-- permission and resource boundaries;
-- configuration, diagnostics, health and observability interfaces;
-- installation, upgrade, version compatibility and recovery tooling;
-- optional local services and a control plane for the operator.
+## OWeb deployment profiles
 
-A workload should execute in its chosen host/runtime. The management plane configures and manages it but should not be in the hot path of every application request. Once deployed, an application should continue serving requests if the customer's laptop or local management UI is offline.
+- `otya_portal`: official Otya public web site, product information, developer material and a private operator-console entry for Otya-owned resources.
+- `opoint_workspace`: browser client for one customer-owned Opoint installation. It calls that customer's versioned Opoint API through a reviewed same-origin/BFF session boundary.
 
-Otya does not boot the computer, replace its kernel, manage its hardware as a general-purpose OS, or force every product to run on one cloud vendor. Linux is an early native host target; Cloudflare Workers are one host adapter, not the definition of Otya.
+The two modes can share source and UI components, but they may not share browser tokens, cookies, business data, operator identity or provider credentials. The OWeb public config is non-secret metadata only.
 
-The optional full Engine installation may include a local supervisor, management API and browser console. A small application can instead embed the Engine core and omit those services.
+## Otya Cloudflare account
 
-## 3. Product distributions
+Otya may host its own official website and internal Otya services on its Cloudflare account. Any token remains in protected server-side or CI secret storage. It is never shipped to OWeb JavaScript or given to customer installations.
 
-A distribution is a versioned, installable product package built on the Engine. It declares its Engine compatibility, components, host targets, required capabilities, integration contracts, installation lifecycle and update policy.
+A customer selecting Cloudflare connects the customer's own account from the local/customer-owned Engine control plane. The Engine must verify account selection and least-privilege permissions before any resource plan. The Otya account is never a customer's default.
 
-### Opoint
+## Headless Engine distribution
 
-Opoint is the business application distribution. It is the product we provide to a customer, including its business functionality, server/API components and supported app clients.
+The Engine itself is not hosted as a SaaS. Its source lives in the Otya Engine repository, and its compiled packages are distributed through versioned GitHub Releases. OWeb can link to the packages and documentation. GitHub does not host the customer's runtime.
 
-The Opoint product should be independently installed for each customer company in infrastructure the customer controls. The default isolation boundary is one company installation, not a shared Otya-hosted multi-company service. A company can run multiple branches, outlets or departments inside its own Opoint installation where the Opoint business model allows it.
+The first experimental package target is Linux x86_64 and currently packages the headless `otya` CLI only. It is not a full local Engine service or Opoint installer. The release workflow marks its releases as prereleases and warns that artifacts are unsigned. Cryptographic signing and local signature verification are required before production packages.
 
-Opoint may have multiple client channels:
-- mobile application(s), when the relevant client package is available;
-- OWeb, the companion browser experience;
-- a native desktop/computer application, which remains a separate deliverable and must not be represented as already built until its source, packaging and release pipeline exist.
+## Offline retail and customer hosting
 
-The Opoint distribution owns its application rules, API contract, data model and database migrations. It must integrate with a database chosen and controlled by the customer, using a supported Engine database adapter. Cloudflare D1 is one possible adapter/hosting option, not a mandatory database for every Opoint customer.
+A local retail installation is intended to place the Engine, Opoint API, database and files on a computer or small server operated by the retailer. Android and browser clients connect over the store LAN. The installation must not require Otya login, cloud hosting, background heartbeat or external provider access for local-only operations.
 
-### OWeb
+For one workstation, SQLite may be appropriate after Opoint schema and recovery tests. Multiple tills require a supported client/server database on a local host, with PostgreSQL the first planned adapter. Multiple sites require a designed sync and reconciliation protocol.
 
-OWeb is the companion website/browser distribution for an existing Opoint installation. It is not a replacement for Opoint's business engine or native desktop client.
+The Engine SQLite key/value adapter is not the Opoint relational/financial database. Local Opoint API hosting, identity bootstrap, the PostgreSQL adapter, offline transaction/sync flows and recovery tests remain incomplete.
 
-OWeb depends on a compatible Opoint API and installation. It uses authenticated, versioned Opoint endpoints for business operations and only the public/read-limited content endpoints intended for website visitors. OWeb must not bypass Opoint authorization by connecting directly to the primary business database.
+External provider operations (mobile-money, bill payment, airtime, remote OTP, email, push and cloud sync) still require their providers. A disconnected operation must not be reported as settled until the authoritative service confirms it.
 
-OWeb may be installed alongside Opoint in the customer's environment and mapped to a customer-controlled domain. Its static assets and server-side components, if any, are deployed to the customer's selected host. Otya does not host the site on behalf of the customer.
+## Compatibility and migration
 
-The OWeb repository/source and installable package must be audited and completed before the product is called installable. The existing Cloudflare OWeb example is only a proposed resource contract; it is not proof of a finished website.
+Keep the current Otya-operated Opoint deployment (Cloudflare Workers/D1, OEnd/OID and current bindings) intact while the customer-owned/offline deployment is implemented separately. Do not move production identity, business data, DNS, secrets or domains without a tested export/import, backup/restore, reconciliation, rollback and explicit change approval.
 
-### Other products
-
-Other Otya products or third-party developers can create separate distributions using the same Engine. Opoint-specific business concepts must not leak into the generic Engine core.
-
-## 4. Customer-owned installation and data boundary
-
-For a standalone customer delivery:
-
-1. The customer receives the Opoint and/or OWeb product package and the required Engine components/host adapters.
-2. The customer, or an authorized installer acting for them, installs it into infrastructure they control.
-3. The customer chooses and pays for their host, domain, database, storage and external provider accounts.
-4. The product is configured to connect to the customer's selected database and other services.
-5. Application data, customer records, credentials, logs and backups remain within the customer's selected environment unless the customer explicitly configures an external service.
-6. Separate companies receive separate installations, secrets, databases or database schemas with enforced isolation, identity boundaries and independent upgrade controls.
-
-The default is no Otya-operated shared hosting, no cross-company shared runtime, no silent remote heartbeat and no central Otya customer database. Support diagnostics or telemetry must be separately disclosed, opt-in, minimized and controllable.
-
-The Engine may offer a local or customer-hosted control plane for that installation. It is an administration tool, not a place where Otya centrally aggregates every customer's business data.
-
-## 5. Database integration rules
-
-**Customer-owned database is the default system of record.** Opoint must not require the customer to move their data into Cloudflare D1, Supabase, Firebase or any other vendor simply because an example or first adapter uses it.
-
-The Engine needs a provider-neutral database adapter contract. A distribution declares the database capabilities and versions it supports; an adapter implements connection, health checks, transactions, migrations, pooling, TLS and safe query/driver behavior for that database.
-
-Initial implementation order should be explicit and evidence-based:
-1. preserve and harden the existing SQLite adapter for embedded/local installs;
-2. implement and test a PostgreSQL adapter for customer-managed PostgreSQL;
-3. add MySQL/MariaDB and provider-specific adapters where actual products require them;
-4. keep Cloudflare D1 as an optional Cloudflare host adapter, not a global default.
-
-Do not claim support for "any database". The installer must show a precise supported/unsupported matrix and refuse an unknown driver rather than silently provisioning an alternative database.
-
-Database integration requirements:
-- accept a connection profile and secret reference, never a raw password/private key committed to a manifest or source tree;
-- keep privileged credentials in an OS secret store or the selected host's secret manager;
-- use TLS and least-privilege database roles where supported;
-- perform connectivity and permission checks before an install or upgrade;
-- use app-owned, versioned migrations with a preview, backup precondition and explicit approval for production;
-- never drop customer tables, delete records or rewrite existing schemas automatically;
-- use namespaced tables or a documented schema boundary to avoid collisions with unrelated customer applications;
-- make backup, restore and export behavior visible and customer-controlled;
-- record migration version, result and recovery guidance without logging secrets or personal data.
-
-Opoint owns and evolves the Opoint schema contract, but the customer owns the database service, account, billing, backup policy and data. OWeb consumes Opoint APIs and must not become a second writer against Opoint's private tables.
-
-For a customer with an existing application database, the integration must be explicit. Opoint should not take over or modify unrelated tables. Where an existing schema is not compatible, use a reviewed mapping/adapter or an isolated Opoint-owned schema; do not guess the schema.
-
-## 6. Distribution packaging contract
-
-The planned versioned distribution manifest should declare:
-
-- distribution ID, display name, semantic version and package digest;
-- minimum and maximum compatible Engine API/runtime versions;
-- supported CPU/OS/host targets and required host adapter;
-- components and client channels included in the package;
-- dependencies, such as OWeb requiring a compatible Opoint API;
-- required Engine capabilities and optional product modules;
-- database engines/versions and external provider capability requirements;
-- secret *references/names* and configuration schema, never secret values;
-- installation, health-check, upgrade, migration and rollback hooks;
-- network exposure, domain, storage and permission requirements;
-- SBOM, build provenance, signing identity and release channel.
-
-The installer should validate the package and host first, display the exact resources/permissions it will use, verify database compatibility, and produce a non-mutating installation plan. Mutations require explicit customer approval. Updates must support staged rollout, health verification and a documented recovery path.
-
-This distribution manifest is a target contract, not an already implemented parser. The current `otya.deployment/v1` Cloudflare manifest is a narrower experimental Cloudflare resource-planning format. It must not be mistaken for the universal Opoint/OWeb application installer or as proof that customers must use D1.
-
-## 7. Hosting and support responsibility
-
-Otya provides the software packages, documentation, supported integration adapters and update/release process. The customer provides or selects the hosting environment and controls the associated billing and availability.
-
-Otya can optionally help the customer deploy into an account they own after they explicitly authorize that action. Otya must not own the customer's domain, database, payment account or infrastructure by default.
-
-If a customer chooses a provider such as Cloudflare, AWS or a managed database service, the product uses the corresponding adapter and the customer remains the account owner. If they choose a Linux server or an on-premises environment, the product uses the supported local host adapter and database driver.
-
-## 8. Current implementation truth
-
-The current Engine repository contains an experimental Rust core, CLI, SQLite adapter, small application SDK, Cloudflare Worker host example, deployment manifest/planner and read-only Cloudflare inventory adapter. The latest inspected CI for implementation revision `3c880c3` passed the stable Rust quality/tests and Rust 1.85 jobs, Android portable-core targets, WebAssembly portable-core compilation, and the headless Cloudflare Worker package/profile check.
-
-These checks do not establish production readiness. The following remain incomplete or unverified:
-- universal distribution manifest parser and package installer;
-- Opoint distribution packaging and end-to-end install;
-- completed OWeb source/package and its Opoint API integration;
-- generic customer database adapter contract and PostgreSQL production adapter;
-- production-safe migration preview/approval/backup/restore workflow;
-- native Opoint desktop application and its installer;
-- signed release artifacts, SBOM/provenance verification and update channel;
-- real customer-owned infrastructure install and end-to-end tests.
-
-The current Opoint and OWeb Cloudflare manifests are examples for a Cloudflare-specific resource contract only. They are not a universal install recipe, and their use of D1 must not force D1 on customers who already operate a supported database.
-
-## 9. Immediate implementation sequence
-
-1. Keep this product boundary and distribution model as the accepted architecture.
-2. Add a versioned `otya.distribution/v1` manifest and strict parser, separate from provider-specific deployment manifests.
-3. Add a provider-neutral database adapter interface and contract tests; preserve SQLite and implement PostgreSQL as the first server database adapter.
-4. Define the Opoint package against that contract and make its migrations tenant-installation scoped and non-destructive.
-5. Define OWeb as an Opoint API client distribution with compatibility checks and no direct primary-database access.
-6. Build signed packaging, install preview, approval, staged update and recovery support.
-7. Build and verify the Opoint desktop client only as a separately tracked product deliverable.
-
-Do not enable production provisioning or automatic migrations until the installer, credential protection, customer approval, backups and recovery are implemented and tested.
+See:
+- [Unified Opoint, OWeb and Otya web architecture](UNIFIED_OPOINT_OWEB_ARCHITECTURE.md)
+- [Headless Engine packaging and offline retail](HEADLESS_ENGINE_PACKAGING_AND_OFFLINE_RETAIL.md)
+- [Engine implementation status](ENGINE_IMPLEMENTATION_STATUS.md)
