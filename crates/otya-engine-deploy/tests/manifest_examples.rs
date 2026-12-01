@@ -1,6 +1,6 @@
 use otya_engine_deploy::{
     CoverageStatus, DeploymentManifest, Environment, INVENTORY_SCHEMA_VERSION, Inventory,
-    InventoryCoverage, PlanAction, PlannerError, build_plan,
+    PlanAction, PlannerError, build_plan,
 };
 
 const OPOINT_MANIFEST: &str = include_str!("../../../examples/deployments/opoint.otya.toml");
