@@ -11,7 +11,9 @@ use otya_engine_cloudflare::{CloudflareApiToken, CloudflareClient, CloudflareTok
 use otya_engine_core::{
     DiagnosticSeverity, StorageConfig, discover_engine_paths_for, parse_config,
 };
-use otya_engine_deploy::{DeploymentManifest, DistributionManifest, Environment, Inventory, build_plan};
+use otya_engine_deploy::{
+    DeploymentManifest, DistributionManifest, Environment, Inventory, build_plan,
+};
 
 #[cfg(target_os = "linux")]
 use otya_engine_core::{DEFAULT_CONFIG_FILE_NAME, starter_config_toml};
@@ -292,8 +294,7 @@ fn run(cli: Cli) -> Result<(), String> {
                 );
                 println!(
                     "Engine API: {} | release channel: {:?}",
-                    manifest.distribution.engine_api,
-                    manifest.distribution.release_channel
+                    manifest.distribution.engine_api, manifest.distribution.release_channel
                 );
                 println!(
                     "Artifact digest metadata valid; signature verification and installation are not performed by this command."
