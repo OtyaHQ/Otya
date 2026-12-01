@@ -149,7 +149,9 @@ impl CloudflareTokenVerifier {
 
         let result = envelope.result.ok_or(CloudflareError::MissingResult)?;
         if result.status != CloudflareTokenStatus::Active {
-            return Err(CloudflareError::TokenNotActive(format!("{:?}", result.status).to_lowercase()));
+            return Err(CloudflareError::TokenNotActive(
+                format!("{:?}", result.status).to_lowercase(),
+            ));
         }
 
         Ok(result)
@@ -162,7 +164,8 @@ mod tests {
 
     #[test]
     fn token_debug_is_redacted() {
-        let token = CloudflareApiToken::new("cfut_example_secret".to_owned()).expect("valid token");
+        let token =
+            CloudflareApiToken::new("cfut_example_secret".to_owned()).expect("valid token");
         let rendered = format!("{token:?}");
         assert!(rendered.contains("REDACTED"));
         assert!(!rendered.contains("example_secret"));
