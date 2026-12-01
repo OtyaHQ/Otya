@@ -118,10 +118,7 @@ impl CloudflareTokenVerifier {
     }
 
     /// Verify token status only. This does not validate account or resource scopes.
-    pub fn verify(
-        &self,
-        token: &CloudflareApiToken,
-    ) -> Result<TokenVerification, CloudflareError> {
+    pub fn verify(&self, token: &CloudflareApiToken) -> Result<TokenVerification, CloudflareError> {
         let response = self
             .client
             .get(VERIFY_TOKEN_URL)
