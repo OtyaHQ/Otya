@@ -1,12 +1,19 @@
 # Customer-Owned Cloudflare Deployment Architecture
 
-Status: Proposed architecture decision; implementation not yet complete.
+Status: Approved architecture decision; implementation not yet complete.
+Decision record: [ADR 0002 — Customer-Owned Control Plane](../decisions/0002-customer-owned-control-plane.md)
 
 ## Decision
 
 Otya Engine is the installable foundation. Opoint and OWeb are applications distributed by Otya and deployed into infrastructure owned by each customer. The default customer deployment must not require a customer GitHub account, Firebase project, or Otya-hosted application runtime.
 
 Each customer connects their own Cloudflare account. Otya Engine provisions and manages the resources required by the selected applications in that account, subject to explicit authorization, account capabilities, product availability, quotas, and plan limits. Customers pay Cloudflare and third-party providers directly where applicable.
+
+The supported management experience has both:
+- A local desktop application and CLI, backed by the same Otya Engine control-plane services.
+- A web management dashboard deployed into the customer's own Cloudflare account.
+
+Customer identity is independent by default. Otya ID federation is optional and must not be a hard dependency for core application operation.
 
 ## Product boundaries
 
@@ -23,13 +30,21 @@ The customer owns their external provider accounts and contracts. Payment gatewa
 
 Otya must never collect provider passwords or mobile-money PINs. Credentials must be entered through a protected management flow and stored as Worker secrets or another approved secret store, never in source code, browser storage, plaintext configuration, or ordinary application tables.
 
+## Management-plane separation
+
+The local desktop application and CLI are the infrastructure control plane. They authenticate to the customer's Cloudflare account, inspect resources, generate plans, apply approved changes, deploy signed artifacts, run migrations and verify deployments.
+
+The web dashboard is the application management plane. It is deployed in the customer's Cloudflare account and manages Opoint/OWeb business configuration through authenticated application APIs. It must not contain Cloudflare account API tokens or provider master credentials in browser code.
+
+The local control plane and customer-hosted application plane communicate only through documented, authenticated interfaces. A customer can use the hosted application dashboard without keeping the desktop application open. Infrastructure changes that require Cloudflare account permissions are performed by the local engine/CLI or a separately approved, customer-controlled agent—not by an unrestricted browser session.
+
 ## Provisioning lifecycle
 
 1. Install Otya Engine and select Opoint, OWeb, or both.
-2. Connect the customer's Cloudflare account using an approved OAuth flow or a narrowly scoped API token. Do not request a Global API Key.
+2. Connect the customer's Cloudflare account using an approved OAuth flow where available, or a narrowly scoped customer-created API token.
 3. Inspect account identity, permissions, existing resources, quotas and product availability.
 4. Generate a declarative deployment plan from versioned Otya manifests.
-5. Display the complete plan, permissions, resource names, expected costs where known, and destructive changes for customer approval.
+5. Display the complete plan, required permissions, resource names, expected costs where known, and destructive changes for customer approval.
 6. Provision resources idempotently. Re-running must reconcile existing resources rather than create duplicates.
 7. Deploy signed application artifacts, apply reviewed database migrations, configure bindings and inject secrets.
 8. Run smoke tests, health checks, permission checks and integration checks.
@@ -50,7 +65,9 @@ Opoint remains authoritative for company membership, branch access, roles, finan
 
 OWeb owns its site/project configuration and content within the customer's deployment.
 
-The deployment model must explicitly resolve identity. A customer may use a local Opoint identity mode or an optional Otya ID federation mode if the product requires shared identity. Core customer operations must not silently depend on an unavailable Otya central service. Existing OID integration must be reviewed and migrated deliberately; it must not be removed by assumption.
+Each customer deployment has an independent identity authority by default. The initial local identity mode must support secure account creation, authentication, recovery, sessions, MFA/passkeys where supported, organization membership and role-based access. Opoint and OWeb may share a customer-local identity service when deployed as one suite, but neither product may require Otya ID to operate.
+
+Otya ID is an optional federation/SSO adapter. Disabling or disconnecting Otya ID must not erase customer-local accounts or prevent a tenant administrator from using the configured local recovery path. Existing OID integration must be reviewed and migrated deliberately; it must not be removed by assumption. Existing installations must retain a compatibility path until a verified migration is complete.
 
 ## Communications
 
@@ -66,6 +83,7 @@ Separate platform communications from customer business communications.
 
 - OAuth authorization code with PKCE where supported; otherwise narrowly scoped, customer-created API tokens.
 - Least privilege, explicit account selection, token encryption at rest, rotation, revocation and no frontend exposure.
+- Store local Cloudflare credentials in the operating system credential store or an equivalent protected secret store; do not write tokens to source-controlled files or general logs.
 - Separate development, staging and production resources and credentials.
 - Customer approval before destructive actions, domain changes, production migrations or resource deletion.
 - Signed releases, artifact provenance, dependency scanning and reproducible build metadata.
@@ -88,12 +106,22 @@ Do not silently break existing Otya-operated deployments. Introduce a versioned 
 
 ## Acceptance criteria
 
-A release is not complete until a clean customer Cloudflare account can be connected without GitHub or Firebase setup; the engine can produce and apply a reviewed plan; Opoint and OWeb deploy into that account; required resources and bindings are verified; customer secrets can be added without exposing them; provider sandbox tests pass; updates are idempotent; revoke/disconnect works; customer data remains exportable; and the core application continues operating when Otya's optional central services are unavailable.
+A release is not complete until:
+- A clean customer Cloudflare account can be connected without the customer creating a GitHub account or Firebase project.
+- Both desktop/CLI and customer-hosted web management experiences are available and documented.
+- The engine can produce and apply a reviewed, repeatable plan.
+- Opoint and OWeb deploy into that account with required resources and bindings verified.
+- Customer secrets can be added without exposing them to browser code or ordinary database tables.
+- Local customer identity works without Otya ID; optional Otya ID federation can be enabled and disabled safely.
+- Provider sandbox tests pass and optional integrations are clearly reported.
+- Updates are signed and idempotent; revoke/disconnect works.
+- Customer data remains exportable and recoverable.
+- Core application operations continue when Otya's optional central services are unavailable.
 
-## Open implementation decisions
+## Resolved implementation decisions
 
-1. Whether the first delivery target is a local CLI/desktop installer, a browser-based management console backed by a local agent, or both.
-2. Whether Cloudflare connection uses Cloudflare OAuth, customer-created scoped API tokens, or both depending on deployment environment.
-3. Whether customer-owned Opoint deployments support local identity first, with Otya ID federation as an optional mode.
-4. Which email and push capabilities Otya operates centrally versus which customers configure themselves.
-5. The exact Cloudflare resource graph and minimum plan for each Opoint and OWeb feature.
+1. Management access: both customer-hosted web dashboard and local desktop/CLI. The desktop and CLI share one engine control plane.
+2. Cloudflare connection: use OAuth with PKCE where the supported Cloudflare authorization model permits it; support narrowly scoped customer-created API tokens as a documented alternative. Do not request a Global API Key.
+3. Identity: customer-local identity is the default. Otya ID federation is optional. Preserve a migration/compatibility path for existing OID-dependent installations.
+4. Communications: separate Otya platform messaging from customer transactional/business messaging. Customer-selected SMS/provider credentials remain customer-controlled.
+5. Resource graph: generated per app and release manifest, not a blanket installation of every Cloudflare product.
