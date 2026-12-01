@@ -32,15 +32,17 @@ const QUEUES_READ_PERMISSION: &str = "Queues Read";
 pub struct CloudflareApiToken(String);
 
 impl CloudflareApiToken {
-    pub fn new(value: String) -> Result<Self, CloudflareError> {
-        if value.is_empty()
+    pub fn new(mut value: String) -> Result<Self, CloudflareError> {
+        let invalid = value.is_empty()
             || value.len() > 4096
             || !value.is_ascii()
             || value.trim() != value
             || value
                 .bytes()
-                .any(|byte| byte.is_ascii_whitespace() || byte.is_ascii_control())
-        {
+                .any(|byte| byte.is_ascii_whitespace() || byte.is_ascii_control());
+
+        if invalid {
+            value.zeroize();
             return Err(CloudflareError::InvalidTokenInput);
         }
 
