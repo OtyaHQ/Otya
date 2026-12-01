@@ -6,7 +6,7 @@
 ## What exists in this milestone
 
 - Rust workspace with `otya-core` and the `otya` CLI.
-- Versioned TOML manifest schema (schema version 1).
+- Versioned TOML manifest schema (schema version 1), with each resource binding and secret reference explicitly attached to a named Worker.
 - Strict manifest validation for application IDs, resource names, relative paths, duplicate resources/bindings and secret references.
 - Secret references contain names only. Unknown fields such as secret values are rejected.
 - Provider-neutral read-only inventory trait.
