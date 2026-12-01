@@ -465,7 +465,9 @@ fn run(cli: Cli) -> Result<(), String> {
                 #[cfg(not(target_os = "linux"))]
                 {
                     let _ = (instance, json);
-                    return Err("the local control service is currently supported on Linux only".to_owned());
+                    return Err(
+                        "the local control service is currently supported on Linux only".to_owned(),
+                    );
                 }
             }
         },
