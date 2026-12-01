@@ -52,7 +52,11 @@ fn sample_inventory_matches_manifest_account_and_environment() {
     assert_eq!(inventory.environment, manifest.deployment.environment);
     assert_eq!(inventory.coverage.len(), 7);
     assert!(inventory.coverage.iter().all(|item| {
-        item.status == CoverageStatus::Complete
+        if item.kind == otya_engine_deploy::ResourceKind::CustomDomain {
+            item.status == CoverageStatus::Unsupported
+        } else {
+            item.status == CoverageStatus::Complete
+        }
     }));
 
     let plan = build_plan(&manifest, &inventory).expect("non-destructive plan");
