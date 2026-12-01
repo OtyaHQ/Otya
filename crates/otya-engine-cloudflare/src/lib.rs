@@ -104,7 +104,9 @@ pub enum CloudflareError {
     InvalidResponse(#[source] serde_json::Error),
     #[error("Cloudflare rejected the request (HTTP {status}, error codes: {codes:?})")]
     Rejected { status: u16, codes: Vec<i64> },
-    #[error("Cloudflare denied account discovery; check account visibility and the User Memberships Read and Account Settings Read permissions (error codes: {codes:?})")]
+    #[error(
+        "Cloudflare denied account discovery; check account visibility and the User Memberships Read and Account Settings Read permissions (error codes: {codes:?})"
+    )]
     AccountDiscoveryDenied { codes: Vec<i64> },
     #[error("Cloudflare did not return the expected result field")]
     MissingResult,
@@ -749,9 +751,7 @@ mod tests {
 
     #[test]
     fn account_discovery_permission_error_has_a_specific_hint() {
-        let error = CloudflareError::AccountDiscoveryDenied {
-            codes: vec![10000],
-        };
+        let error = CloudflareError::AccountDiscoveryDenied { codes: vec![10000] };
         let message = error.to_string();
         assert!(message.contains("User Memberships Read"));
         assert!(message.contains("Account Settings Read"));
