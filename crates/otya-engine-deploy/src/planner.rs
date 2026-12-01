@@ -101,7 +101,7 @@ pub fn build_plan(
                 .filter(|observed| observed.kind == desired.kind && observed.name == desired.name)
                 .collect::<Vec<_>>();
 
-            if matches.len() == 1 {
+            if matches.len() == 1 && matches[0].external_id.is_some() {
                 let found = matches[0];
                 PlannedResource {
                     resource_id: desired.id.clone(),
@@ -111,6 +111,19 @@ pub fn build_plan(
                     action: PlanAction::Keep,
                     external_id: found.external_id.clone(),
                     reason: None,
+                }
+            } else if matches.len() == 1 {
+                PlannedResource {
+                    resource_id: desired.id.clone(),
+                    kind: desired.kind.clone(),
+                    name: desired.name.clone(),
+                    required: desired.required,
+                    action: PlanAction::Conflict,
+                    external_id: None,
+                    reason: Some(
+                        "matching inventory record has no provider resource ID; refusing adoption"
+                            .to_owned(),
+                    ),
                 }
             } else if matches.len() > 1 {
                 PlannedResource {
@@ -246,6 +259,22 @@ name = "opoint-api"
         ]);
 
         let plan = build_plan(&manifest, &observed).expect("plan");
+        assert_eq!(plan.resources[0].action, PlanAction::Conflict);
+        assert!(!plan.conflicts_resolved);
+        assert!(!plan.apply_enabled);
+    }
+
+    #[test]
+    fn matching_resources_without_provider_ids_are_conflicts() {
+        let manifest = DeploymentManifest::from_toml(OPOINT_MANIFEST).expect("manifest");
+        let first = &manifest.resources[0];
+        let observed = ObservedResource {
+            kind: first.kind.clone(),
+            name: first.name.clone(),
+            external_id: None,
+        };
+
+        let plan = build_plan(&manifest, &inventory(vec![observed])).expect("plan");
         assert_eq!(plan.resources[0].action, PlanAction::Conflict);
         assert!(!plan.conflicts_resolved);
         assert!(!plan.apply_enabled);
