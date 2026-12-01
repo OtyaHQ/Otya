@@ -175,9 +175,7 @@ pub enum DistributionError {
 impl DistributionManifest {
     pub fn from_toml(input: &str) -> Result<Self, DistributionError> {
         let manifest: Self = toml::from_str(input)?;
-        manifest
-            .validate()
-            .map_err(DistributionError::Validation)?;
+        manifest.validate().map_err(DistributionError::Validation)?;
         Ok(manifest)
     }
 
@@ -187,7 +185,10 @@ impl DistributionManifest {
         if self.schema_version != DISTRIBUTION_SCHEMA_VERSION {
             issues.push(issue(
                 "schema_version",
-                format!("expected {DISTRIBUTION_SCHEMA_VERSION}, found {}", self.schema_version),
+                format!(
+                    "expected {DISTRIBUTION_SCHEMA_VERSION}, found {}",
+                    self.schema_version
+                ),
             ));
         }
 
@@ -225,7 +226,10 @@ impl DistributionManifest {
         );
 
         if self.targets.is_empty() {
-            issues.push(issue("targets", "at least one host target must be declared"));
+            issues.push(issue(
+                "targets",
+                "at least one host target must be declared",
+            ));
         }
         let mut targets = HashSet::new();
         for (index, target) in self.targets.iter().enumerate() {
@@ -238,7 +242,10 @@ impl DistributionManifest {
         }
 
         if self.components.is_empty() {
-            issues.push(issue("components", "at least one component must be declared"));
+            issues.push(issue(
+                "components",
+                "at least one component must be declared",
+            ));
         }
         let mut component_ids = HashSet::new();
         for (index, component) in self.components.iter().enumerate() {
@@ -359,11 +366,7 @@ impl DistributionManifest {
     }
 }
 
-fn validate_version_requirement(
-    path: &str,
-    value: &str,
-    issues: &mut Vec<ValidationIssue>,
-) {
+fn validate_version_requirement(path: &str, value: &str, issues: &mut Vec<ValidationIssue>) {
     if semver::VersionReq::parse(value).is_err() {
         issues.push(issue(path, "must be a valid semantic version requirement"));
     }
@@ -388,9 +391,7 @@ fn is_slug(value: &str) -> bool {
     if !bytes[0].is_ascii_lowercase() && !bytes[0].is_ascii_digit() {
         return false;
     }
-    if !bytes[bytes.len() - 1].is_ascii_lowercase()
-        && !bytes[bytes.len() - 1].is_ascii_digit()
-    {
+    if !bytes[bytes.len() - 1].is_ascii_lowercase() && !bytes[bytes.len() - 1].is_ascii_digit() {
         return false;
     }
     bytes
@@ -407,7 +408,5 @@ fn is_secret_name(value: &str) -> bool {
 }
 
 fn is_capability_name(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 128
-        && value.split('.').all(|part| is_slug(part))
+    !value.is_empty() && value.len() <= 128 && value.split('.').all(|part| is_slug(part))
 }
