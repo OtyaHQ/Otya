@@ -182,19 +182,16 @@ enum ConfigCommand {
     },
 }
 
-
 fn prompt_cloudflare_token() -> Result<String, String> {
     rpassword::prompt_password("Cloudflare API token (input hidden; not saved): ")
         .map_err(|error| format!("could not read token from terminal: {error}"))
 }
 
 fn connect_cloudflare() -> Result<CloudflareClient, String> {
-    let token = CloudflareApiToken::new(prompt_cloudflare_token()?)
-        .map_err(|error| error.to_string())?;
+    let token =
+        CloudflareApiToken::new(prompt_cloudflare_token()?).map_err(|error| error.to_string())?;
     let client = CloudflareClient::new(token).map_err(|error| error.to_string())?;
-    client
-        .verify_token()
-        .map_err(|error| error.to_string())?;
+    client.verify_token().map_err(|error| error.to_string())?;
     Ok(client)
 }
 
