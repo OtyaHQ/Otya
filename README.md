@@ -14,15 +14,18 @@ Otya is developed as one coordinated platform with clearly separated components:
 - **Otya Toolchain** — compiler, formatter, test runner, package manager, diagnostics and developer CLI.
 - **Otya OS** — a complete operating environment that combines the engine, system services, user experience and a supported kernel.
 
-These are components of one platform, not separate products that need unrelated repositories.
+These are components of one coordinated platform, not separate products that need unrelated repositories.
 
 ## Customer-owned application deployment
 
-Otya Engine is also the control plane for installing Opoint and OWeb into infrastructure owned by each customer. Cloudflare is the first supported provider. The approved management model includes a local desktop application and CLI plus a web dashboard deployed in the customer's Cloudflare account. Customer-local identity is the default; Otya ID is optional federation. Customers do not need to create GitHub or Firebase accounts for the default installation.
+Otya Engine is also the installable control plane for deploying Opoint and OWeb into customer-owned infrastructure. Cloudflare is the first provider. The approved management model includes a local desktop application and CLI plus a web dashboard deployed in the customer's Cloudflare account. New standalone customer installations use customer-local identity by default, with optional Otya ID federation. Customers do not need GitHub, Firebase or Resend accounts for the default installation.
 
-This is an approved architecture direction, not a claim that provisioning or all application migrations are already implemented. See:
+The existing Otya-operated Opoint deployment remains a separate compatibility profile; its OEnd/OID integration must not be removed by the standalone deployment work. The initial customer deployment model is one isolated Opoint installation per customer company, with multiple branches, not a shared hosted multi-customer database.
+
+The architecture is approved, but provisioning and product migration are not yet implemented. See:
 - [Customer-owned Cloudflare deployment](docs/architecture/CUSTOMER_OWNED_CLOUDFLARE_DEPLOYMENT.md)
 - [Customer management and identity](docs/architecture/CUSTOMER_MANAGEMENT_AND_IDENTITY.md)
+- [Opoint/OWeb compatibility audit](docs/architecture/OPoint_OWeb_DEPLOYMENT_COMPATIBILITY_AUDIT.md)
 - [ADR 0002 — Customer-owned control plane](docs/decisions/0002-customer-owned-control-plane.md)
 
 ## The Linux relationship
@@ -93,7 +96,7 @@ Otya Engine is a platform foundation. It does not replace or absorb the existing
 - OEnd remains the existing shared backend and service integration layer.
 - OID remains the existing identity and account-security service.
 - Omy Play remains the local-first media product.
-- Opoint remains the private company operations product.
+- Opoint remains the business operations application, with both an internal Otya ecosystem profile and a planned standalone customer-owned deployment profile.
 - O remains the private owner intelligence application.
 - OHub remains the public developer and partner documentation surface.
 
@@ -122,6 +125,7 @@ The license, trademark policy, contributor process and governance model must be 
 - [Platform foundation decision](docs/decisions/0001-platform-foundation.md)
 - [Customer-owned deployment](docs/architecture/CUSTOMER_OWNED_CLOUDFLARE_DEPLOYMENT.md)
 - [Customer management and identity](docs/architecture/CUSTOMER_MANAGEMENT_AND_IDENTITY.md)
+- [Opoint/OWeb compatibility audit](docs/architecture/OPoint_OWeb_DEPLOYMENT_COMPATIBILITY_AUDIT.md)
 - [ADR 0002 — Customer-owned control plane](docs/decisions/0002-customer-owned-control-plane.md)
 - [Contributing guidance](CONTRIBUTING.md)
 - [Security policy](SECURITY.md)
