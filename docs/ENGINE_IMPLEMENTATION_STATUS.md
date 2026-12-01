@@ -117,3 +117,14 @@ Not included: Cloudflare OAuth, secure local credential persistence, complete pe
 **This section supersedes any older wording above that could imply Opoint and OWeb are one hosted Otya service or that Cloudflare D1 is mandatory for every customer.** Otya Engine is an application platform/runtime foundation, not an operating system. Opoint and OWeb are separately installable product distributions built on it. A standalone customer company receives an isolated installation in infrastructure it controls; Opoint integrates with the customer's selected supported database. D1 is an optional Cloudflare adapter, not a universal customer requirement. OWeb is the companion browser website for an Opoint installation and must consume the Opoint API rather than connect directly to the primary database. The current Otya-operated Opoint Cloudflare/D1 + OEnd/OID profile remains intact until a separately tested standalone migration exists.
 
 The accepted product architecture is in [PRODUCT_DISTRIBUTION_ARCHITECTURE.md](PRODUCT_DISTRIBUTION_ARCHITECTURE.md). A universal `otya.distribution/v1` package parser, customer database adapter contract/PostgreSQL adapter, completed OWeb integration and Opoint desktop client are not yet implemented. These are tracked in issues #13 and #15–#17.
+
+
+## Product distribution descriptor implementation (2026-12-01)
+
+The deploy crate now contains an initial strict `otya.distribution/v1` descriptor parser, distinct from the provider-specific `otya.deployment/v1` Cloudflare resource planner. The distribution descriptor declares product identity/kind/release channel, Engine and API semver requirements, host target readiness, component versions/readiness, product dependencies/API compatibility, database engine/version/readiness, capability requirements, and secret reference names/purpose only.
+
+The OWeb sample is a browser-workspace distribution depending on a compatible Opoint API and declaring no separate database. The Opoint sample records current/prototype/planned readiness explicitly; Windows/macOS desktop targets are marked planned. These are descriptors/examples, not proof those targets/packages are released.
+
+CLI validation is available with `otya distribution check --file FILE`. The parser rejects unknown fields, malformed identifiers and semver ranges, duplicate IDs/targets/adapters/capabilities/secrets, self-dependencies and raw secret-value fields. It performs descriptor validation only. Package archives, cryptographic signature/provenance/SBOM verification, dependency resolution, install plans and an installer remain unimplemented.
+
+Validation state: source changes are in the open draft PR #14 and must pass its current Rust CI before they can be called CI-verified. The previous tested Engine slice passed stable Rust and Rust 1.85 jobs, and Android/WebAssembly/Worker packaging checks. The new distribution parser and CLI addition are not included in that earlier successful test revision.
