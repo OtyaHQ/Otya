@@ -13,7 +13,30 @@ pub struct Inventory {
     pub account_id: String,
     pub environment: Environment,
     #[serde(default)]
+    pub coverage: Vec<InventoryCoverage>,
+    #[serde(default)]
     pub resources: Vec<ObservedResource>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CoverageStatus {
+    Complete,
+    PermissionMissing,
+    Unauthorized,
+    Unsupported,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InventoryCoverage {
+    pub kind: ResourceKind,
+    pub status: CoverageStatus,
+    #[serde(default)]
+    pub required_permission: Option<String>,
+    #[serde(default)]
+    pub issue_code: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,6 +93,8 @@ pub enum PlannerError {
     EnvironmentMismatch,
     #[error("inventory account id must not be empty")]
     MissingAccountId,
+    #[error("inventory coverage contains duplicate entries for resource kind: {0:?}")]
+    DuplicateCoverage(ResourceKind),
 }
 
 pub fn build_plan(
@@ -91,10 +116,42 @@ pub fn build_plan(
         return Err(PlannerError::MissingAccountId);
     }
 
+    let mut coverage_kinds = std::collections::HashSet::new();
+    for item in &inventory.coverage {
+        if !coverage_kinds.insert(item.kind.clone()) {
+            return Err(PlannerError::DuplicateCoverage(item.kind.clone()));
+        }
+    }
+
     let resources = manifest
         .resources
         .iter()
         .map(|desired| {
+            let coverage = inventory.coverage.iter().find(|item| item.kind == desired.kind);
+            let coverage_complete = matches!(
+                coverage.map(|item| item.status),
+                Some(CoverageStatus::Complete)
+            );
+
+            if !coverage_complete {
+                let reason = match coverage {
+                    Some(item) => format!(
+                        "inventory for this resource type is {:?}; refusing to infer that the resource is absent",
+                        item.status
+                    ),
+                    None => "inventory does not include a coverage result for this resource type; refusing to infer that the resource is absent".to_owned(),
+                };
+                return PlannedResource {
+                    resource_id: desired.id.clone(),
+                    kind: desired.kind.clone(),
+                    name: desired.name.clone(),
+                    required: desired.required,
+                    action: PlanAction::Conflict,
+                    external_id: None,
+                    reason: Some(reason),
+                };
+            }
+
             let matches = inventory
                 .resources
                 .iter()
@@ -203,6 +260,12 @@ name = "opoint-api"
             provider: ProviderKind::Cloudflare,
             account_id: "account-for-test".to_owned(),
             environment: Environment::Development,
+            coverage: vec![InventoryCoverage {
+                kind: ResourceKind::Worker,
+                status: CoverageStatus::Complete,
+                required_permission: Some("Workers Scripts Read".to_owned()),
+                issue_code: None,
+            }],
             resources,
         }
     }
