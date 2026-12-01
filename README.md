@@ -16,6 +16,15 @@ Otya is developed as one coordinated platform with clearly separated components:
 
 These are components of one platform, not separate products that need unrelated repositories.
 
+## Customer-owned application deployment
+
+Otya Engine is also the control plane for installing Opoint and OWeb into infrastructure owned by each customer. Cloudflare is the first supported provider. The approved management model includes a local desktop application and CLI plus a web dashboard deployed in the customer's Cloudflare account. Customer-local identity is the default; Otya ID is optional federation. Customers do not need to create GitHub or Firebase accounts for the default installation.
+
+This is an approved architecture direction, not a claim that provisioning or all application migrations are already implemented. See:
+- [Customer-owned Cloudflare deployment](docs/architecture/CUSTOMER_OWNED_CLOUDFLARE_DEPLOYMENT.md)
+- [Customer management and identity](docs/architecture/CUSTOMER_MANAGEMENT_AND_IDENTITY.md)
+- [ADR 0002 — Customer-owned control plane](docs/decisions/0002-customer-owned-control-plane.md)
+
 ## The Linux relationship
 
 The initial Otya OS target will use the Linux kernel as its hardware and kernel foundation. Otya will build its own platform layer above it.
@@ -111,5 +120,8 @@ The license, trademark policy, contributor process and governance model must be 
 - [Bootstrap and self-hosting](docs/BOOTSTRAP_AND_SELF_HOSTING.md)
 - [Roadmap and acceptance gates](docs/ROADMAP.md)
 - [Platform foundation decision](docs/decisions/0001-platform-foundation.md)
+- [Customer-owned deployment](docs/architecture/CUSTOMER_OWNED_CLOUDFLARE_DEPLOYMENT.md)
+- [Customer management and identity](docs/architecture/CUSTOMER_MANAGEMENT_AND_IDENTITY.md)
+- [ADR 0002 — Customer-owned control plane](docs/decisions/0002-customer-owned-control-plane.md)
 - [Contributing guidance](CONTRIBUTING.md)
 - [Security policy](SECURITY.md)
