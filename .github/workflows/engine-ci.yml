@@ -48,6 +48,11 @@ jobs:
       - name: CLI local diagnostics smoke tests
         run: |
           cargo run -p otya-engine-cli -- doctor --json
+          SERVICE_RUNTIME_ROOT="${RUNNER_TEMP}/otya-service-status"
+          mkdir -p "$SERVICE_RUNTIME_ROOT"
+          chmod 700 "$SERVICE_RUNTIME_ROOT"
+          XDG_RUNTIME_DIR="$SERVICE_RUNTIME_ROOT" cargo run -p otya-engine-cli -- service status --json
+          test ! -e "$SERVICE_RUNTIME_ROOT/otya-engine"
           cargo run -p otya-engine-cli -- paths --json
           cargo run -p otya-engine-cli -- paths --instance ci-isolated --create --json
           cargo run -p otya-engine-cli -- config init --instance ci-config-init --json
