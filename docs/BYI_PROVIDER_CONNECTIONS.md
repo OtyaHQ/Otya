@@ -1,6 +1,6 @@
 # Bring-your-own-infrastructure provider architecture
 
-**Status:** target architecture and security specification. The Rust core now has initial metadata contracts for provider connections, credential references, resource bindings and project grants. Formatting, Clippy, workspace tests, release build and the Rust 1.85 minimum-version check passed in Otya Engine CI run 46159074134. The portable Android and WebAssembly core targets also passed; the separate Cloudflare Worker packaging check remains in progress. The registry, vault and provider adapters are not yet shipped.  
+**Status:** target architecture and security specification. The Rust core has provider metadata contracts. An additional experimental deployment-planning crate and a read-only Cloudflare token verifier have now been added on a feature branch; the new slice is not yet CI-verified or merged. Live account inventory, credential persistence, OAuth, permission checks and deployment mutations are not shipped.  
 **Reviewed:** 2026-11-28.
 
 ## 1. Product rule
@@ -249,3 +249,19 @@ The existing Engine now has initial Rust metadata types for ProviderConnection, 
 The Engine still has no persistent provider connection registry, credential vault or resolver, guided integration console, OAuth flow, generic webhook receiver, live provider API adapter or production provider deployment manager. The current Cloudflare Worker adapter remains a preview/demo. The provider patterns in this document are target design, not shipped integrations.
 
 Do not paste live provider credentials into the repository, public issue, logs or this documentation. No production resources or credentials are changed by this specification.
+
+
+## 12. Initial customer deployment code (2026-12-01)
+
+The Engine workspace now has a source-only implementation slice on branch `engine-only/cloudflare-control-plane-readonly`:
+
+- `otya-engine-deploy` parses the experimental `otya.deployment/v1` TOML format and creates a local plan from a supplied inventory snapshot.
+- `otya-engine-cloudflare` contains a read-only Cloudflare API token status verifier using the documented token verification API.
+- The existing `otya` CLI has manifest-check, offline deploy-plan and hidden-input token-verification commands.
+- Opoint and proposed OWeb resource-contract examples are under `examples/deployments/`.
+
+The plan requires a manifest and a distinct inventory snapshot for the same provider account and environment. It classifies declared resources as create, keep or conflict. It never generates deletion operations. The current plan always sets `apply_enabled = false`, even if no conflicts are detected. A local snapshot is not proof of live state.
+
+The Cloudflare token command confirms only whether Cloudflare reports the token as active. Token status is not proof of account identity, account resource permissions or sufficient API scopes. The token is not saved by this command. No live token was used during the source change.
+
+This code slice is not yet validated by CI and has not been merged. It is not an installer or deployment tool. Do not use it to change a customer account. The next gates are Rust CI, account identity/resource inventory, minimum-scope preflight, protected credential persistence, and only then a reviewed one-resource apply operation in a disposable test account.
