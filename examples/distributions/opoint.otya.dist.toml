@@ -7,6 +7,7 @@ version = "0.1.0"
 kind = "application"
 engine_api = ">=0.1.0, <0.2.0"
 release_channel = "beta"
+capabilities = ["business.retail", "business.inventory", "database.transactions", "payments.webhooks", "security.audit"]
 
 [distribution.artifact]
 file = "opoint-0.1.0.otya"
@@ -57,10 +58,8 @@ kind = "module"
 version = "0.1.0"
 required = true
 
-capabilities = ["business.retail", "business.inventory", "database.transactions", "payments.webhooks", "security.audit"]
-
 [[distribution.databases]]
-engine = "postgres_sql"
+engine = "postgresql"
 version = ">=15.0.0, <18.0.0"
 purpose = "primary"
 alternative = true
