@@ -130,6 +130,8 @@ pub enum ManifestError {
     DuplicateResource { kind: &'static str, name: String },
     #[error("binding '{0}' is declared more than once")]
     DuplicateBinding(String),
+    #[error("binding '{0}' is not a valid uppercase environment-variable name")]
+    InvalidBinding(String),
     #[error("resource path '{0}' must be a non-empty relative path without parent-directory segments")]
     InvalidResourcePath(String),
     #[error("secret reference '{0}' must be a unique uppercase environment-variable name")]
@@ -156,7 +158,11 @@ impl DeploymentManifest {
             return Err(ManifestError::EmptyApplicationVersion);
         }
 
-        if !self.resources.iter().any(|resource| matches!(resource, ResourceSpec::Worker { .. })) {
+        if !self
+            .resources
+            .iter()
+            .any(|resource| matches!(resource, ResourceSpec::Worker { .. }))
+        {
             return Err(ManifestError::MissingWorker);
         }
 
@@ -230,7 +236,7 @@ fn is_env_identifier(value: &str) -> bool {
 
 fn validate_binding(value: &str) -> Result<(), ManifestError> {
     if !is_env_identifier(value) {
-        return Err(ManifestError::DuplicateBinding(value.to_owned()));
+        return Err(ManifestError::InvalidBinding(value.to_owned()));
     }
     Ok(())
 }
