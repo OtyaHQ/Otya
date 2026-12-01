@@ -11,7 +11,9 @@ use otya_engine_cloudflare::{CloudflareApiToken, CloudflareClient, CloudflareTok
 use otya_engine_core::{
     DiagnosticSeverity, StorageConfig, discover_engine_paths_for, parse_config,
 };
-use otya_engine_deploy::{DeploymentManifest, Environment, Inventory, build_plan};
+use otya_engine_deploy::{
+    DeploymentManifest, DistributionManifest, Environment, Inventory, build_plan,
+};
 
 #[cfg(target_os = "linux")]
 use otya_engine_core::{DEFAULT_CONFIG_FILE_NAME, starter_config_toml};
@@ -69,6 +71,11 @@ enum Command {
         #[command(subcommand)]
         command: ManifestCommand,
     },
+    /// Validate an Otya product distribution descriptor.
+    Distribution {
+        #[command(subcommand)]
+        command: DistributionCommand,
+    },
     /// Preview resource changes against an explicit inventory snapshot.
     Deploy {
         #[command(subcommand)]
@@ -109,6 +116,16 @@ enum ManifestCommand {
     /// Parse and validate a deployment manifest.
     Check {
         /// Path to the application deployment manifest.
+        #[arg(long, value_name = "FILE")]
+        file: PathBuf,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum DistributionCommand {
+    /// Parse and validate an `otya.distribution/v1` descriptor. This does not install or deploy anything.
+    Check {
+        /// Path to the product distribution descriptor.
         #[arg(long, value_name = "FILE")]
         file: PathBuf,
     },
@@ -258,6 +275,27 @@ fn run(cli: Cli) -> Result<(), String> {
                     manifest.resources.len(),
                     manifest.secrets.len()
                 );
+            }
+        },
+        Command::Distribution { command } => match command {
+            DistributionCommand::Check { file } => {
+                let content = fs::read_to_string(&file)
+                    .map_err(|error| format!("cannot read {}: {error}", file.display()))?;
+                let manifest = DistributionManifest::from_toml(&content)
+                    .map_err(|error| format!("{}: {error}", file.display()))?;
+                println!(
+                    "Distribution valid: {} {} ({}) — {} targets, {} components, {} dependencies, {} database adapters, {} capabilities, {} secret references",
+                    manifest.distribution.name,
+                    manifest.distribution.version,
+                    manifest.distribution.id,
+                    manifest.targets.len(),
+                    manifest.components.len(),
+                    manifest.dependencies.len(),
+                    manifest.databases.len(),
+                    manifest.capabilities.len(),
+                    manifest.secrets.len()
+                );
+                println!("Descriptor validation only; no package was installed and no infrastructure was changed.");
             }
         },
         Command::Deploy { command } => match command {
