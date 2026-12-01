@@ -9,6 +9,6 @@ pub use manifest::{
     SecretRequirement, ValidationIssue,
 };
 pub use planner::{
-    DeploymentPlan, INVENTORY_SCHEMA_VERSION, Inventory, ObservedResource, PlanAction,
-    PlannedResource, PlannerError, build_plan,
+    CoverageStatus, DeploymentPlan, INVENTORY_SCHEMA_VERSION, Inventory, InventoryCoverage,
+    ObservedResource, PlanAction, PlannedResource, PlannerError, build_plan,
 };
