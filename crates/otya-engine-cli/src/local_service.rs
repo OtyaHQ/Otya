@@ -178,11 +178,9 @@ pub fn status(instance: Option<&str>) -> Result<ServiceStatus, String> {
             socket,
             protocol_version: response.protocol,
         }),
-        Ok(_) => Ok(ServiceStatus {
-            running: false,
-            socket,
-            protocol_version: PROTOCOL_VERSION,
-        }),
+        Ok(_) => Err(
+            "operator socket responded but did not accept the protocol v1 ping; it may be an incompatible service".to_owned(),
+        ),
         Err(error) if is_stale_socket_error(&error) => Ok(ServiceStatus {
             running: false,
             socket,
