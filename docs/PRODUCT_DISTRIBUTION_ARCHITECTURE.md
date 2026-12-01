@@ -24,7 +24,7 @@ Otya Engine core + host adapter + optional local supervisor/control plane
         |       business API + mobile app + product modules
         |
         +---- OWeb distribution
-        |       companion browser website for an Opoint installation
+        |       authenticated browser workspace for Opoint users on computers
         |
         +---- other third-party distributions built on Otya
 ```
@@ -69,13 +69,13 @@ The Opoint distribution owns its application rules, API contract, data model and
 
 ### OWeb
 
-OWeb is the companion website/browser distribution for an existing Opoint installation. It is not a replacement for Opoint's business engine or native desktop client.
+OWeb is the authenticated browser workspace for users who access their Opoint installation from a computer or another browser-enabled device. It is the Opoint browser client, not a public marketing-site builder or a separate business backend. It is not a replacement for the Opoint Android client or a native desktop executable.
 
-OWeb depends on a compatible Opoint API and installation. It uses authenticated, versioned Opoint endpoints for business operations and only the public/read-limited content endpoints intended for website visitors. OWeb must not bypass Opoint authorization by connecting directly to the primary business database.
+OWeb depends on a compatible Opoint API and installation. It uses authenticated, versioned Opoint endpoints for workspace and business operations. Any intentionally unauthenticated route must be explicitly approved by Opoint; OWeb must not expose private company, staff, customer or financial records as public website content. OWeb must not bypass Opoint authorization by connecting directly to the primary business database.
 
-OWeb may be installed alongside Opoint in the customer's environment and mapped to a customer-controlled domain. Its static assets and server-side components, if any, are deployed to the customer's selected host. Otya does not host the site on behalf of the customer.
+OWeb may be installed alongside Opoint in the customer's environment and mapped to a customer-controlled workspace domain. Its static assets and server-side session/BFF components are deployed to the customer's selected host. Otya does not host the customer's workspace by default.
 
-The OWeb repository/source and installable package must be audited and completed before the product is called installable. The existing Cloudflare OWeb example is only a proposed resource contract; it is not proof of a finished website.
+The OWeb repository now has an initial static browser-workspace shell, configuration checks and a build workflow. The authenticated Opoint API integration, secure session bridge and full workspace remain incomplete. The existing Cloudflare OWeb example is only a proposed resource contract; it is not proof of a finished website.
 
 ### Other products
 
