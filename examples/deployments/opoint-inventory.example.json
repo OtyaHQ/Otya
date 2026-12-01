@@ -3,5 +3,14 @@
   "provider": "cloudflare",
   "account_id": "replace-with-customer-account-id",
   "environment": "development",
+  "coverage": [
+    { "kind": "worker", "status": "complete", "required_permission": "Workers Scripts Read" },
+    { "kind": "d1_database", "status": "complete", "required_permission": "D1 Read" },
+    { "kind": "r2_bucket", "status": "complete", "required_permission": "Workers R2 Storage Read" },
+    { "kind": "kv_namespace", "status": "complete", "required_permission": "Workers KV Storage Read" },
+    { "kind": "queue", "status": "complete", "required_permission": "Queues Read" },
+    { "kind": "durable_object_namespace", "status": "complete", "required_permission": "Workers Scripts Read" },
+    { "kind": "custom_domain", "status": "unsupported", "required_permission": null }
+  ],
   "resources": []
 }
