@@ -428,7 +428,10 @@ mod tests {
         };
         let response = handle_request(request);
         assert!(!response.ok);
-        assert_eq!(response.error.as_deref(), Some("unsupported_protocol_version"));
+        assert_eq!(
+            response.error.as_deref(),
+            Some("unsupported_protocol_version")
+        );
     }
 
     #[test]
