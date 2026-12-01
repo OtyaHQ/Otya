@@ -13,9 +13,6 @@ fn opoint_is_one_platform_with_android_and_oweb_clients() {
     for id in [
         "opoint-android-client",
         "oweb-opoint-web-client",
-        "oweb-otya-public-site",
-        "oweb-operator-console",
-        "oweb-developer-portal",
     ] {
         assert!(
             components.iter().any(|component| component.id == id),
@@ -35,6 +32,14 @@ fn opoint_is_one_platform_with_android_and_oweb_clients() {
             .targets
             .iter()
             .any(|target| target.host == "web" && target.status == TargetStatus::Experimental)
+    );
+    assert!(
+        components.iter().all(|component| ![
+            "oweb-otya-public-site",
+            "oweb-operator-console",
+            "oweb-developer-portal"
+        ].contains(&component.id.as_str())),
+        "Otya public and owner-only portal features must not be bundled into customer Opoint installs"
     );
     assert!(
         manifest
