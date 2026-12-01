@@ -10,10 +10,7 @@ fn opoint_is_one_platform_with_android_and_oweb_clients() {
     assert!(manifest.distribution.dependencies.is_empty());
     assert_eq!(manifest.distribution.databases.len(), 3);
     let components = &manifest.distribution.components;
-    for id in [
-        "opoint-android-client",
-        "oweb-opoint-web-client",
-    ] {
+    for id in ["opoint-android-client", "oweb-opoint-web-client"] {
         assert!(
             components.iter().any(|component| component.id == id),
             "missing {id}"
