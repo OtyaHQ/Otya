@@ -135,10 +135,22 @@ pub fn build_plan(
 
             if !coverage_complete {
                 let reason = match coverage {
-                    Some(item) => format!(
-                        "inventory for this resource type is {:?}; refusing to infer that the resource is absent",
-                        item.status
-                    ),
+                    Some(item) => {
+                        let mut reason = format!(
+                            "inventory coverage is {:?}",
+                            item.status
+                        );
+                        if let Some(permission) = &item.required_permission {
+                            reason.push_str(&format!(
+                                "; minimum read permission: {permission}"
+                            ));
+                        }
+                        if let Some(code) = item.issue_code {
+                            reason.push_str(&format!("; Cloudflare error code: {code}"));
+                        }
+                        reason.push_str("; refusing to infer that the resource is absent");
+                        reason
+                    },
                     None => "inventory does not include a coverage result for this resource type; refusing to infer that the resource is absent".to_owned(),
                 };
                 return PlannedResource {
@@ -340,6 +352,37 @@ name = "opoint-api"
         let plan = build_plan(&manifest, &inventory(vec![observed])).expect("plan");
         assert_eq!(plan.resources[0].action, PlanAction::Conflict);
         assert!(!plan.conflicts_resolved);
+        assert!(!plan.apply_enabled);
+    }
+
+    #[test]
+    fn missing_coverage_is_a_conflict_not_a_create_action() {
+        let manifest = DeploymentManifest::from_toml(OPOINT_MANIFEST).expect("manifest");
+        let mut observed = inventory(Vec::new());
+        observed.coverage.clear();
+
+        let plan = build_plan(&manifest, &observed).expect("plan");
+        assert_eq!(plan.resources[0].action, PlanAction::Conflict);
+        assert!(!plan.conflicts_resolved);
+        assert!(!plan.apply_enabled);
+    }
+
+    #[test]
+    fn permission_missing_coverage_is_a_conflict_with_a_permission_hint() {
+        let manifest = DeploymentManifest::from_toml(OPOINT_MANIFEST).expect("manifest");
+        let mut observed = inventory(Vec::new());
+        observed.coverage[0].status = CoverageStatus::PermissionMissing;
+        observed.coverage[0].issue_code = Some(10000);
+
+        let plan = build_plan(&manifest, &observed).expect("plan");
+        assert_eq!(plan.resources[0].action, PlanAction::Conflict);
+        assert!(
+            plan.resources[0]
+                .reason
+                .as_deref()
+                .unwrap_or_default()
+                .contains("Workers Scripts Read")
+        );
         assert!(!plan.apply_enabled);
     }
 
