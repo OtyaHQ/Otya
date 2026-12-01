@@ -5,12 +5,12 @@ use std::io::Read;
 use std::time::Duration;
 
 use otya_engine_deploy::{
-    CoverageStatus, Environment, Inventory, InventoryCoverage, ObservedResource, ProviderKind,
-    ResourceKind, INVENTORY_SCHEMA_VERSION,
+    CoverageStatus, Environment, INVENTORY_SCHEMA_VERSION, Inventory, InventoryCoverage,
+    ObservedResource, ProviderKind, ResourceKind,
 };
+use reqwest::StatusCode;
 use reqwest::blocking::{Client, Response};
 use reqwest::redirect::Policy;
-use reqwest::StatusCode;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use thiserror::Error;
@@ -204,10 +204,7 @@ impl CloudflareTokenVerifier {
     }
 
     /// Verify token status only. This does not validate account or resource scopes.
-    pub fn verify(
-        &self,
-        token: &CloudflareApiToken,
-    ) -> Result<TokenVerification, CloudflareError> {
+    pub fn verify(&self, token: &CloudflareApiToken) -> Result<TokenVerification, CloudflareError> {
         let response = self
             .client
             .get(format!("{API_ROOT}{VERIFY_TOKEN_PATH}"))
@@ -368,7 +365,9 @@ impl CloudflareClient {
             issue_code: None,
         });
 
-        inventory.coverage.sort_by_key(|item| resource_kind_order(&item.kind));
+        inventory
+            .coverage
+            .sort_by_key(|item| resource_kind_order(&item.kind));
         inventory.resources.sort_by(|left, right| {
             resource_kind_order(&left.kind)
                 .cmp(&resource_kind_order(&right.kind))
@@ -427,8 +426,7 @@ impl CloudflareClient {
             let page_count = items.len();
             collected.append(&mut items);
 
-            let done = if let Some(total_pages) = info.as_ref().and_then(|info| info.total_pages)
-            {
+            let done = if let Some(total_pages) = info.as_ref().and_then(|info| info.total_pages) {
                 page >= total_pages
             } else if let Some(total_count) = info.as_ref().and_then(|info| info.total_count) {
                 collected.len() >= total_count || page_count == 0
@@ -473,10 +471,7 @@ impl CloudflareClient {
             .collect())
     }
 
-    fn list_r2_buckets(
-        &self,
-        account_id: &str,
-    ) -> Result<Vec<ObservedResource>, CloudflareError> {
+    fn list_r2_buckets(&self, account_id: &str) -> Result<Vec<ObservedResource>, CloudflareError> {
         let path = format!("/accounts/{account_id}/r2/buckets");
         let mut collected = Vec::new();
         let mut cursor: Option<String> = None;
@@ -494,7 +489,9 @@ impl CloudflareClient {
                 external_id: Some(item.name),
             }));
 
-            let next_cursor = info.and_then(|info| info.cursor).filter(|value| !value.is_empty());
+            let next_cursor = info
+                .and_then(|info| info.cursor)
+                .filter(|value| !value.is_empty());
             match next_cursor {
                 None => return Ok(collected),
                 Some(next) => {
@@ -543,8 +540,11 @@ impl CloudflareClient {
         account_id: &str,
     ) -> Result<Vec<ObservedResource>, CloudflareError> {
         let path = format!("/accounts/{account_id}/workers/durable_objects/namespaces");
-        let items =
-            self.list_numbered_pages::<DurableObjectNamespace>(&path, "Durable Object namespaces", 1000)?;
+        let items = self.list_numbered_pages::<DurableObjectNamespace>(
+            &path,
+            "Durable Object namespaces",
+            1000,
+        )?;
         Ok(items
             .into_iter()
             .map(|item| ObservedResource {
@@ -638,9 +638,7 @@ fn failed_coverage(
         CloudflareError::Rejected { status: 403, codes } => {
             (CoverageStatus::PermissionMissing, codes.first().copied())
         }
-        CloudflareError::Rejected { codes, .. } => {
-            (CoverageStatus::Failed, codes.first().copied())
-        }
+        CloudflareError::Rejected { codes, .. } => (CoverageStatus::Failed, codes.first().copied()),
         _ => (CoverageStatus::Failed, None),
     };
 
@@ -750,10 +748,7 @@ mod tests {
         };
         let coverage = failed_coverage(ResourceKind::D1Database, D1_READ_PERMISSION, &error);
         assert_eq!(coverage.status, CoverageStatus::PermissionMissing);
-        assert_eq!(
-            coverage.required_permission.as_deref(),
-            Some("D1 Read")
-        );
+        assert_eq!(coverage.required_permission.as_deref(), Some("D1 Read"));
         assert_eq!(coverage.issue_code, Some(10000));
     }
 }
