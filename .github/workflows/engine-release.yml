@@ -1,0 +1,65 @@
+name: Otya Engine preview package
+
+on:
+  push:
+    tags:
+      - "engine-v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: otya-engine-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  linux-x86_64-preview:
+    name: Build experimental Linux x86_64 CLI package
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install SQLite build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libsqlite3-dev pkg-config
+
+      - name: Install stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Build the Engine CLI
+        run: cargo build --workspace --release
+
+      - name: Package CLI and verify archive checksum
+        env:
+          OTYA_VERSION: ${{ github.ref_name }}
+          OTYA_OUTPUT_DIR: ${{ runner.temp }}/otya-release
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          sh scripts/package-engine-linux.sh
+          cd "${{ runner.temp }}/otya-release"
+          sha256sum -c ./*.sha256
+          tar -tzf ./*.tar.gz
+
+      - name: Publish experimental GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OTYA_VERSION: ${{ github.ref_name }}
+          OTYA_OUTPUT_DIR: ${{ runner.temp }}/otya-release
+        run: |
+          cat > "${{ runner.temp }}/release-notes.md" <<EOF
+          Experimental Otya Engine CLI package for Linux x86_64.
+
+          This archive installs the headless `otya` CLI only. It is not a complete Opoint server, Otya desktop console, or production offline retail installation.
+
+          This preview is unsigned. The SHA-256 checksum detects accidental corruption but does not authenticate the publisher. Do not use this preview for production data or production infrastructure. Cryptographic artifact signing and local signature verification are release blockers.
+          EOF
+          gh release create "$OTYA_VERSION" \
+            "$OTYA_OUTPUT_DIR"/otya-engine-*.tar.gz \
+            "$OTYA_OUTPUT_DIR"/otya-engine-*.tar.gz.sha256 \
+            --title "Otya Engine $OTYA_VERSION (experimental CLI)" \
+            --notes-file "${{ runner.temp }}/release-notes.md" \
+            --prerelease

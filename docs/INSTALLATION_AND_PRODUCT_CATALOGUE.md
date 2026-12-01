@@ -1,130 +1,61 @@
-# Otya installation kit and product catalogue
+# Otya Engine installation and product catalogue
 
-**Status:** product direction approved; installer, package verifier and customer-facing setup wizard remain implementation work.
+**Status:** product model clarified; this document is the concise installation guide. See the linked architecture documents for security and acceptance details.
 
-## 1. What the Engine is
+## 1. Who installs what?
 
-Otya Engine is a portable application runtime and application platform. It provides the common contracts and tools that let independently installed applications run, connect to customer-owned services, expose APIs, manage their own lifecycle and receive controlled upgrades.
+- A business user installs or opens the **Opoint Android app** or visits the company's **OWeb browser workspace**. They do not install the Engine on their phone just to use Opoint.
+- The customer/operator installs the headless **Otya Engine package** on the environment where the company's application will run.
+- The operator installs the **Opoint distribution** on that Engine deployment and connects the company's selected database and provider accounts.
+- A developer installs the Engine to build their own application, or embeds its core. That application may be unrelated to Opoint.
 
-It is **not** an operating system, a Windows/Linux replacement, a general desktop environment, a cloud-hosting company or a requirement that every end user install an Otya executable.
+Opoint is one business-management system with Android and web clients. OWeb is also the web codebase for the Otya official portal: public website, developer area and Otya operator-console entry. It does not become a separate Opoint financial backend.
 
-A useful comparison is a runtime plus a development/deployment kit:
-- The operating system or provider host still manages the machine, kernel, hardware, network and base process environment.
-- Otya Engine supplies application lifecycle, reusable APIs, permission boundaries, provider/database adapters, diagnostics, package validation and management.
-- A product distribution supplies the actual user-facing application, domain rules, screens, API and database schema.
-- The customer chooses and operates the infrastructure and data services for that installation.
+## 2. Does Otya host the Engine?
 
-The Engine core can be embedded into a product or installed with optional operator services. It must remain headless; a desktop management application is a separate interface over the same Engine management API.
+No. The Engine is a headless software component, not a hosted SaaS. Its source belongs in the Otya Engine GitHub repository; versioned binary archives belong in GitHub Releases. OWeb links to documentation and release downloads. The customer downloads the package and runs it on a supported local computer/server or in their selected provider runtime.
 
-## 2. Three audiences and their installation paths
+Otya may use its own Cloudflare account to host the official Otya OWeb portal and Otya-owned services. That account is separate from customer infrastructure. Customers connect their own Cloudflare/Supabase/AWS/database accounts from their own Engine installation.
 
-### A. Customer using Opoint
+The current Linux package workflow is an experimental CLI preview only. It does not yet install a persistent Engine server, Opoint API, customer console or production Opoint distribution.
 
-The customer normally installs or opens the Opoint mobile application, then signs in to their own company's Opoint installation. They do not need to install the Engine on their phone just to use Opoint.
+## 3. Offline retail mode
 
-For a customer-owned deployment, the company's technical operator uses the Otya installation kit to install the Opoint distribution into the company's chosen host and connect the customer's database and provider accounts. Opoint owns its business logic and schema contract; the customer owns the database service, data, credentials, domain, backups and provider billing.
+The target fully local layout is:
 
-### B. Customer using OWeb
+```text
+Retail shop / customer premises
+  Local supported Linux PC or mini-server
+    Otya Engine
+      Opoint local API and modules
+        Local Opoint database and files
+  Android Opoint clients / OWeb clients on the store LAN
+  Customer-controlled backups
+```
 
-OWeb is the companion website for a company that already has Opoint. It is selected as an additional distribution and connected to that company's Opoint API. It can serve public business/site content and its approved authenticated browser experience.
+It should require no Otya account, cloud database, Otya heartbeat or internet connection for local-only operations. Packages and dependencies are downloaded/verified beforehand or supplied through customer-controlled media.
 
-OWeb does not contain a second copy of Opoint's financial rules and must never connect directly to Opoint's private business database. It needs a compatible Opoint API version and a reviewed browser session/BFF boundary. OWeb is not a substitute for the Opoint application or a future native computer client.
+A single till may use an embedded database such as SQLite once Opoint's schema, transaction, durability and recovery requirements have been tested. Several tills need a supported local client/server database (PostgreSQL is planned first); do not share one SQLite file across PCs on a network share.
 
-A company without Opoint should not be offered OWeb as a standalone business-management product. It can still publish an independently designed static site with a different distribution if that product is built later.
+Cash retail and stock operations can be designed for local use. Mobile-money, bill-pay, airtime, email, remote OTP, push and cloud sync require the relevant provider. Offline provider requests must never be falsely marked as settled.
 
-### C. Developer or organization creating another application
+## 4. What is already shipped in source?
 
-The operator installs the Engine on a supported host or embeds the portable core in an application. They select a blank application template or a published distribution, then define their own application API, UI, database requirements and provider integrations.
+The repository contains the headless Rust core, CLI, experimental SDK, Linux-specific SQLite key/value adapter, distribution manifest validator and read-only Cloudflare deployment inventory/planner. CI has passed the current Linux workspace, Rust 1.85, Android portable-core, WebAssembly and headless Worker checks.
 
-The Engine can validate the selected adapters and prepare a deployment plan. The application owner supplies and controls the database and external provider accounts. Third-party applications do not inherit Opoint's data, identity or business rules by default.
+This does not mean Opoint already runs offline on the Engine. Still required: local Engine service/supervisor, Opoint API integration, Opoint database schema, production database adapter, local identity bootstrap, offline client sync, signed releases, local install/update/recovery and real offline-store tests.
 
-## 3. Intended installer-kit experience
+## 5. Product and capability catalogue
 
-The intended product is a signed **Otya Engine Installation Kit**, not an operating-system installer. The future kit should provide the same underlying typed operations through a CLI, a desktop operator app and a customer-hosted browser console. These are interfaces to one local/customer-owned control plane, not three separate engines.
+| Item | Role |
+|---|---|
+| Otya Engine | Generic runtime, SDK, CLI, host and database/provider adapters |
+| Opoint | One business application and backend authority |
+| Opoint Android | Android client for Opoint |
+| OWeb | Browser client for Opoint and public Otya web portal codebase |
+| Otya Developer area | Docs, SDKs, examples, distributions and download links within OWeb |
+| Otya Operator Console | Private management of Otya-owned resources, separately authenticated |
+| Customer Engine console | Local/customer-hosted management UI over that customer's Engine API |
+| Opoint desktop app | Future separately packaged client; not the same thing as OWeb |
 
-The first-run flow should be:
-
-1. **Choose install mode.** Embedded library, local operator installation, customer server/cloud host, or an existing Engine installation.
-2. **Check host support.** Verify operating system, CPU/ABI, runtime, disk, network and required host capabilities. Unsupported targets fail closed.
-3. **Install or select Engine.** Verify the signed Engine artifact, its digest and Engine API version before activation.
-4. **Choose a distribution.** For the current Otya product catalogue, select Opoint. Add OWeb only when a compatible Opoint installation is selected. A separate blank-app path is for developers.
-5. **Choose the host and data providers.** The customer chooses the database, object storage, domain, email/SMS/payment integrations and other required services. The installer shows which are required, optional, unsupported or not yet implemented.
-6. **Connect accounts securely.** Use the provider's supported OAuth or narrow-scope credential flow. Store credentials in the OS or host secret manager, never in a browser bundle, ordinary manifest or source repository.
-7. **Run compatibility checks and show a plan.** Inspect the selected account and database, verify versions and permissions, show schema changes, data boundaries, requested scopes and cost/limit information where the provider supplies it.
-8. **Customer reviews and approves.** A preview never authorizes a production mutation. Production migrations require verified backup/restore readiness and explicit approval.
-9. **Install and verify.** Install package components, prepare the product-owned schema only after approval, configure secrets/bindings, run health checks and record a deployment receipt.
-10. **Operate independently.** The customer's workload keeps serving requests when the installer or management laptop is closed. The customer can update, export, back up, restore or uninstall using the same control plane.
-
-This is the target workflow. The present Engine CLI does not yet implement all these stages.
-
-## 4. Database and provider selection rules
-
-The installer must not claim that every database works with every distribution. Each distribution declares exact database engines, version ranges, features and migration requirements. The Engine reports whether the required adapter is shipped and tested.
-
-For Opoint:
-- PostgreSQL is the planned first customer-managed relational database adapter. A Supabase project may be usable through its PostgreSQL interface only after the Engine adapter and Opoint compatibility tests are complete.
-- Cloudflare D1 remains an option for the existing Cloudflare profile and any separately tested customer Cloudflare deployment; it is not mandatory for all Opoint customers.
-- SQLite can serve embedded/local use cases only where Opoint's concurrency, backup and reliability requirements are proven.
-- MySQL/MariaDB require their own tested adapter and Opoint compatibility work.
-- Firebase Firestore is a document database, not a drop-in PostgreSQL/D1 replacement for Opoint's financial and relational schema. It should only be offered if a separate Opoint data model and adapter are explicitly engineered and tested. Firebase services such as push or app integrity are separate provider capabilities, not the business system of record.
-
-For other applications, the Engine should support additional provider adapters as independent optional packages. A provider being listed in a catalogue does not prove the provider API is available, authorized, suitable or reliable.
-
-OWeb has no direct database requirement in its distribution manifest. It calls Opoint's authorized API.
-
-## 5. Independent installation and ownership
-
-Every standalone customer company receives an isolated installation boundary. It has its own application runtime, identity configuration, provider credentials, database/schema boundary, domains, audit history, backups and update decisions. One customer's installation must not discover, query or share the records of another customer.
-
-Otya provides software packages, signed releases, adapters, documentation and support. Otya does not automatically host customer workloads or aggregate business data into one Otya database. A customer may explicitly authorize assisted deployment into an account they own; that does not transfer account ownership to Otya.
-
-The existing Otya-operated Opoint profile using Cloudflare/D1 and OEnd/OID must remain intact while the standalone profile is built and tested. It must not be converted by changing a manifest or environment variable alone.
-
-## 6. Product catalogue: products, clients and modules
-
-These categories should remain distinct:
-
-| Type | What it is | Example |
-|---|---|---|
-| Product distribution | Complete installable application with its own domain rules and API | Opoint |
-| Companion distribution | A separately packaged interface that depends on a product API | OWeb |
-| Client application | A mobile or desktop client for a product | Opoint Android client; future Opoint computer app |
-| Product module | A feature area inside one product and its permission/data model | POS, inventory, staff, accounting, agency workflows |
-| Developer template | A starting point for an independent application | Retail, booking, portal or API starter |
-| Engine extension/provider adapter | Reusable integration or platform capability, not a complete business product | PostgreSQL, Cloudflare, payment, email, storage adapters |
-
-The next sensible Otya product opportunities are:
-- **Opoint vertical packs:** retail/POS, wholesale/distribution, mobile-money agency, service business, inventory/warehouse and accounting/reporting. Build these as modules when they share Opoint's identity, company/branch model and financial ledger; do not split each screen into a new product.
-- **Opoint computer client:** a native or cross-platform desktop application for tills, back-office work and peripherals. It is not OWeb and must be tracked as its own client deliverable.
-- **OWeb site templates:** public company website, catalogue, contact/booking entry and customer portal, all through Opoint API permissions.
-- **Otya Studio (future):** a guided application builder that creates editable source, schemas, API contracts, tests and a distribution manifest. It must not be a magic black box that hides code, provider ownership or data migrations.
-- **Independent third-party distributions:** developers can publish products on Otya Engine without depending on Opoint or Otya-hosted infrastructure.
-
-Omy Play and OHub may be future/parallel ecosystem distributions or tools, but should not be pulled into the Engine core simply because they are Otya products. Their package boundaries and shared-service needs must be audited separately.
-
-## 7. File and release naming
-
-Use different names for different things:
-- `.ot` should be reserved for a future Otya source-language file format, if/when that language is designed and implemented.
-- `.otya.dist.toml` is the human-readable product distribution manifest.
-- `.otya` is the intended signed distribution/package artifact.
-- `.otya.toml` remains a TOML configuration/manifest file where its schema says so; it is not Otya source code.
-
-A signed package should eventually contain the manifest, component artifacts, SHA-256 digest metadata, detached signature, SBOM, build provenance and migration metadata. The trusted installer must verify the signature against a trusted keyring before executing or activating any component.
-
-## 8. What exists now versus what remains
-
-The current source branch adds strict parsing and validation for `otya.distribution/v1`, example Opoint/OWeb distribution descriptors, tests and a CLI metadata-check command. The existing Cloudflare deployment work remains a separate experimental, read-only infrastructure planning slice.
-
-Not yet implemented:
-- cryptographic package signature verification and trusted key management;
-- signed Engine/Opoint/OWeb release artifacts and an artifact registry/distribution endpoint;
-- the real one-click setup wizard, desktop manager and customer-hosted console;
-- a production-ready customer-owned PostgreSQL adapter and Opoint migration;
-- Opoint's standalone customer-local identity profile;
-- the versioned Opoint API and secure OWeb session/BFF integration;
-- complete OWeb pages and its customer deployment package;
-- Opoint computer/desktop client;
-- customer-approved resource provisioning, secret injection, migration, backup, restore and rollback.
-
-The distribution example digests and signatures in the repository are fixtures, not real release evidence. The current validator checks metadata format only; it does not cryptographically authenticate artifacts or install them.
+See [Unified Opoint, OWeb and Otya web architecture](UNIFIED_OPOINT_OWEB_ARCHITECTURE.md) and [Headless Engine packaging and offline retail](HEADLESS_ENGINE_PACKAGING_AND_OFFLINE_RETAIL.md).

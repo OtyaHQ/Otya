@@ -43,6 +43,11 @@ required = false
 [[distribution.dependencies]]
 distribution_id = "opoint"
 api = ">=0.1.0, <0.2.0"
+required = false
+
+[[distribution.configuration]]
+key = "oweb.site_mode"
+value_type = "string"
 required = true
 
 [[distribution.configuration]]
