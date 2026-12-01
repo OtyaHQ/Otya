@@ -226,9 +226,12 @@ fn remove_stale_socket(path: &Path, parent_metadata: &Metadata) -> Result<(), St
         return Err("existing operator socket has an unexpected owner; it was not changed".to_owned());
     }
 
-    match UnixStream::connect(path) {
-        Ok(_) => Err("Otya local operator service is already running for this installation".to_owned()),
-        Err(error) if is_stale_socket_error(&error.to_string()) => {
+    match exchange(path, "startup-check", "ping") {
+        Ok(response) if response.ok => {
+            Err("Otya local operator service is already running for this installation".to_owned())
+        }
+        Ok(_) => Err("existing operator socket did not pass the protocol check; it was not changed".to_owned()),
+        Err(error) if is_stale_socket_error(&error) => {
             fs::remove_file(path)
                 .map_err(|remove_error| format!("could not remove stale owned socket: {remove_error}"))
         }
