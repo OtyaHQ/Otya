@@ -295,7 +295,9 @@ fn run(cli: Cli) -> Result<(), String> {
                     manifest.capabilities.len(),
                     manifest.secrets.len()
                 );
-                println!("Descriptor validation only; no package was installed and no infrastructure was changed.");
+                println!(
+                    "Descriptor validation only; no package was installed and no infrastructure was changed."
+                );
             }
         },
         Command::Deploy { command } => match command {
