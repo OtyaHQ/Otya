@@ -140,7 +140,7 @@ required = true
 [[distribution.secrets]]
 name = "DATABASE_URL"
 scope = "database"
-required = true
+required = false
 
 [[distribution.secrets]]
 name = "PAYMENT_PROVIDER_TOKEN"
