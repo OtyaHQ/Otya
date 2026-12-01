@@ -20,6 +20,7 @@ impl CloudflareApiToken {
     pub fn new(value: String) -> Result<Self, CloudflareError> {
         if value.is_empty()
             || value.len() > 4096
+            || !value.is_ascii()
             || value.trim() != value
             || value
                 .bytes()
