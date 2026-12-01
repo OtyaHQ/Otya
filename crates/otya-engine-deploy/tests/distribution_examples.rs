@@ -9,18 +9,42 @@ fn opoint_distribution_declares_customer_owned_database_options() {
     assert_eq!(manifest.distribution.id, "opoint");
     assert_eq!(manifest.distribution.kind, DistributionKind::Application);
     assert_eq!(manifest.distribution.databases.len(), 2);
-    assert!(manifest.distribution.databases.iter().all(|item| item.purpose == otya_engine_deploy::DatabasePurpose::Primary));
-    assert!(manifest.distribution.targets.iter().any(|target| target.status == TargetStatus::Experimental));
-    assert!(manifest.distribution.secrets.iter().all(|secret| secret.name != "secret-value"));
+    assert!(
+        manifest
+            .distribution
+            .databases
+            .iter()
+            .all(|item| item.purpose == otya_engine_deploy::DatabasePurpose::Primary)
+    );
+    assert!(
+        manifest
+            .distribution
+            .targets
+            .iter()
+            .any(|target| target.status == TargetStatus::Experimental)
+    );
+    assert!(
+        manifest
+            .distribution
+            .secrets
+            .iter()
+            .all(|secret| secret.name != "secret-value")
+    );
 }
 
 #[test]
 fn oweb_is_a_companion_distribution_that_depends_on_opoint_api() {
     let manifest = DistributionManifest::from_toml(OWEB).expect("OWeb distribution");
-    assert_eq!(manifest.distribution.kind, DistributionKind::CompanionWebsite);
+    assert_eq!(
+        manifest.distribution.kind,
+        DistributionKind::CompanionWebsite
+    );
     assert!(manifest.distribution.databases.is_empty());
     assert_eq!(manifest.distribution.dependencies.len(), 1);
-    assert_eq!(manifest.distribution.dependencies[0].distribution_id, "opoint");
+    assert_eq!(
+        manifest.distribution.dependencies[0].distribution_id,
+        "opoint"
+    );
     assert_eq!(manifest.distribution.dependencies[0].api, ">=0.1.0, <0.2.0");
 }
 
@@ -56,10 +80,7 @@ fn invalid_engine_api_range_is_rejected() {
 
 #[test]
 fn duplicated_component_ids_are_rejected() {
-    let invalid = OPOINT.replace(
-        "id = \"opoint-business-modules\"",
-        "id = \"opoint-api\"",
-    );
+    let invalid = OPOINT.replace("id = \"opoint-business-modules\"", "id = \"opoint-api\"");
     assert!(DistributionManifest::from_toml(&invalid).is_err());
 }
 
