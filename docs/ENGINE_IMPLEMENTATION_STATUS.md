@@ -110,3 +110,10 @@ Validation status:
 - The code remains experimental and is not merged to the installable Engine branch or main.
 
 Not included: Cloudflare OAuth, secure local credential persistence, complete permission/scope preflight, secret injection, Worker deployment, resource creation or update, D1 migrations, signed artifact distribution, rollback, desktop UI, customer-local identity, or OWeb application source.
+
+
+## Product distribution decision (2026-12-01)
+
+**This section supersedes any older wording above that could imply Opoint and OWeb are one hosted Otya service or that Cloudflare D1 is mandatory for every customer.** Otya Engine is an application platform/runtime foundation, not an operating system. Opoint and OWeb are separately installable product distributions built on it. A standalone customer company receives an isolated installation in infrastructure it controls; Opoint integrates with the customer's selected supported database. D1 is an optional Cloudflare adapter, not a universal customer requirement. OWeb is the companion browser website for an Opoint installation and must consume the Opoint API rather than connect directly to the primary database. The current Otya-operated Opoint Cloudflare/D1 + OEnd/OID profile remains intact until a separately tested standalone migration exists.
+
+The accepted product architecture is in [PRODUCT_DISTRIBUTION_ARCHITECTURE.md](PRODUCT_DISTRIBUTION_ARCHITECTURE.md). A universal `otya.distribution/v1` package parser, customer database adapter contract/PostgreSQL adapter, completed OWeb integration and Opoint desktop client are not yet implemented. These are tracked in issues #13 and #15–#17.
