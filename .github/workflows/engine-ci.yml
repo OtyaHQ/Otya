@@ -94,6 +94,11 @@ jobs:
           cargo run -p otya-engine-cli -- manifest check --file examples/deployments/oweb.otya.toml
           cargo run -p otya-engine-cli -- deploy plan --manifest examples/deployments/opoint.otya.toml --inventory examples/deployments/opoint-inventory.example.json
 
+      - name: Validate product distribution descriptors
+        run: |
+          cargo run -p otya-engine-cli -- distribution check --file examples/distributions/opoint.otya-distribution.toml
+          cargo run -p otya-engine-cli -- distribution check --file examples/distributions/oweb.otya-distribution.toml
+
       - name: Build release binaries
         run: cargo build --workspace --release
 
