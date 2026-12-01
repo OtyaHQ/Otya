@@ -5,6 +5,9 @@
 
 ## 1. Product decision
 
+**Product boundary correction:** Opoint is one platform with an Android client and an OWeb browser client. OWeb also hosts the public Otya project site and authenticated developer/operator portals. Their sessions and permissions are distinct. See [Opoint/OWeb product boundaries and offline operation](PRODUCT_BOUNDARIES_AND_OFFLINE.md).
+
+
 Otya Engine should be distributed as a **complete, self-hosted application platform**, not only as a Rust library or a collection of developer APIs.
 
 One individual or organization installs and operates its own Otya environment. That installation can include:
