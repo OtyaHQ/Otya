@@ -17,28 +17,34 @@ entrypoint = "worker/index.mjs"
 kind = "d1"
 name = "opoint-db"
 binding = "DB"
+worker = "opoint-api"
 migrations_dir = "migrations"
 
 [[resources]]
 kind = "r2"
 name = "opoint-files"
 binding = "FILES"
+worker = "opoint-api"
 
 [[resources]]
 kind = "kv"
 name = "opoint-config"
 binding = "CONFIG"
+worker = "opoint-api"
 
 [[resources]]
 kind = "queue"
 name = "opoint-events"
 binding = "EVENTS"
+worker = "opoint-api"
 
 # References only. Secret values must be entered through the protected installer flow.
 [[secrets]]
 name = "EGO_SMS_API_KEY"
+worker = "opoint-api"
 required = false
 
 [[secrets]]
 name = "PAYMENT_PROVIDER_API_KEY"
+worker = "opoint-api"
 required = false
