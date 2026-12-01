@@ -76,24 +76,6 @@ kind = "web"
 version = "0.1.0"
 required = true
 
-[[distribution.components]]
-id = "oweb-otya-public-site"
-kind = "web"
-version = "0.1.0"
-required = true
-
-[[distribution.components]]
-id = "oweb-operator-console"
-kind = "web"
-version = "0.1.0"
-required = false
-
-[[distribution.components]]
-id = "oweb-developer-portal"
-kind = "web"
-version = "0.1.0"
-required = false
-
 [[distribution.databases]]
 engine = "postgresql"
 version = ">=15.0.0, <18.0.0"
