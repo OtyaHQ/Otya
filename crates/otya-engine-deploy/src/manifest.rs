@@ -263,9 +263,7 @@ impl DeploymentManifest {
                     "secret requirement is duplicated",
                 ));
             }
-            if secret.description.len() > 256
-                || secret.description.chars().any(char::is_control)
-            {
+            if secret.description.len() > 256 || secret.description.chars().any(char::is_control) {
                 issues.push(issue(
                     format!("secrets[{index}].description"),
                     "must be at most 256 bytes and contain no control characters",
@@ -300,9 +298,7 @@ fn is_slug(value: &str, max_len: usize) -> bool {
     if !bytes[0].is_ascii_lowercase() && !bytes[0].is_ascii_digit() {
         return false;
     }
-    if !bytes[bytes.len() - 1].is_ascii_lowercase()
-        && !bytes[bytes.len() - 1].is_ascii_digit()
-    {
+    if !bytes[bytes.len() - 1].is_ascii_lowercase() && !bytes[bytes.len() - 1].is_ascii_digit() {
         return false;
     }
     bytes
@@ -323,11 +319,7 @@ fn is_secret_name(value: &str) -> bool {
 }
 
 fn is_domain(value: &str) -> bool {
-    if value.len() > 253
-        || !value.contains('.')
-        || value.starts_with('.')
-        || value.ends_with('.')
-    {
+    if value.len() > 253 || !value.contains('.') || value.starts_with('.') || value.ends_with('.') {
         return false;
     }
 
