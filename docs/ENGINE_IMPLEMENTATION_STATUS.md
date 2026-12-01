@@ -128,3 +128,8 @@ The OWeb sample is a browser-workspace distribution depending on a compatible Op
 CLI validation is available with `otya distribution check --file FILE`. The parser rejects unknown fields, malformed identifiers and semver ranges, duplicate IDs/targets/adapters/capabilities/secrets, self-dependencies and raw secret-value fields. It performs descriptor validation only. Package archives, cryptographic signature/provenance/SBOM verification, dependency resolution, install plans and an installer remain unimplemented.
 
 Validation state: Engine CI run [46664829296](https://github.com/OtyaHQ/Otya/actions/runs/46664829296) passed formatting, Clippy, the full workspace tests, CLI/storage smoke checks, customer-owned deployment manifest validation, explicit `otya distribution check` CLI runs for both Opoint and OWeb examples, release build and Rust 1.85 compile/tests for head `e5a282b`. The earlier Android/WebAssembly/Worker portability lane validated the portable core, not the descriptor CLI.
+
+
+## First-party language toolchain boundary (2026-12-01)
+
+Otya's .ot language is planned as a first-party language frontend/toolchain targeting the Engine's stable, language-neutral host ABI. It is not the Engine itself, and the Engine must remain capable of hosting supported Rust, Python, JavaScript/TypeScript and WebAssembly modules where appropriate. The current branch does not contain an .ot parser, compiler, VM, standard library, formatter, language server or package manager. This scope is tracked in issue #19 and must target the versioned Engine runtime/distribution contracts rather than inventing a parallel runtime.
