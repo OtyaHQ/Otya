@@ -139,7 +139,7 @@ pub fn status(instance: Option<&str>) -> Result<ServiceStatus, String> {
 
     validate_socket_path(&socket)?;
 
-    let parent_metadata = match fs::metadata(runtime_dir) {
+    let parent_metadata = match fs::symlink_metadata(runtime_dir) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return Ok(ServiceStatus {
@@ -150,6 +150,10 @@ pub fn status(instance: Option<&str>) -> Result<ServiceStatus, String> {
         }
         Err(error) => return Err(format!("could not inspect runtime directory: {error}")),
     };
+
+    if !parent_metadata.is_dir() || parent_metadata.mode() & 0o7777 != 0o700 {
+        return Err("runtime directory is not a private owner-only directory".to_owned());
+    }
 
     let socket_metadata = match fs::symlink_metadata(&socket) {
         Ok(metadata) => metadata,
@@ -222,6 +226,9 @@ fn remove_stale_socket(path: &Path, parent_metadata: &Metadata) -> Result<(), St
     }
     if metadata.uid() != parent_metadata.uid() {
         return Err("existing operator socket has an unexpected owner; it was not changed".to_owned());
+    }
+    if metadata.mode() & 0o7777 != 0o600 {
+        return Err("existing operator socket is not owner-only; it was not changed".to_owned());
     }
 
     match exchange(path, "startup-check", "ping") {
