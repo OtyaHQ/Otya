@@ -54,7 +54,8 @@ pub struct DeploymentPlan {
     pub account_id: String,
     pub environment: Environment,
     pub approval_required: bool,
-    pub safe_to_apply: bool,
+    pub conflicts_resolved: bool,
+    pub apply_enabled: bool,
     pub resources: Vec<PlannedResource>,
     pub safety_note: String,
 }
@@ -138,7 +139,7 @@ pub fn build_plan(
         })
         .collect::<Vec<_>>();
 
-    let safe_to_apply = resources
+    let conflicts_resolved = resources
         .iter()
         .all(|resource| resource.action != PlanAction::Conflict);
     let creates_resources = resources
@@ -155,9 +156,10 @@ pub fn build_plan(
         environment: manifest.deployment.environment,
         approval_required: creates_resources
             || manifest.deployment.environment == Environment::Production,
-        safe_to_apply,
+        conflicts_resolved,
+        apply_enabled: false,
         resources,
-        safety_note: "Preview only. This planner reads a local inventory snapshot and never contacts Cloudflare or mutates resources. A live inventory, permission checks and explicit customer approval are required before apply.".to_owned(),
+        safety_note: "Preview only. This planner reads a local inventory snapshot and never contacts Cloudflare or mutates resources. Apply is disabled in this release; a live inventory, permission checks and explicit customer approval are required before any future apply implementation.".to_owned(),
     })
 }
 
@@ -197,7 +199,8 @@ name = "opoint-api"
         let manifest = DeploymentManifest::from_toml(OPOINT_MANIFEST).expect("manifest");
         let plan = build_plan(&manifest, &inventory(Vec::new())).expect("plan");
 
-        assert!(plan.safe_to_apply);
+        assert!(plan.conflicts_resolved);
+        assert!(!plan.apply_enabled);
         assert_eq!(plan.resources.len(), manifest.resources.len());
         assert!(
             plan.resources
@@ -244,7 +247,8 @@ name = "opoint-api"
 
         let plan = build_plan(&manifest, &observed).expect("plan");
         assert_eq!(plan.resources[0].action, PlanAction::Conflict);
-        assert!(!plan.safe_to_apply);
+        assert!(!plan.conflicts_resolved);
+        assert!(!plan.apply_enabled);
     }
 
     #[test]
