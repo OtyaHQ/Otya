@@ -21,12 +21,14 @@ pub struct PlanStep {
     pub resource_kind: String,
     pub resource_name: String,
     pub binding: Option<String>,
+    pub target_worker: Option<String>,
     pub operation: String,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct SecretPlanEntry {
     pub name: String,
+    pub target_worker: String,
     pub required: bool,
     pub value_included: bool,
 }
@@ -41,6 +43,7 @@ impl DeploymentPlan {
                 resource_kind: resource.kind().to_owned(),
                 resource_name: resource.name().to_owned(),
                 binding: resource.binding().map(str::to_owned),
+                target_worker: resource.target_worker().map(str::to_owned),
                 operation: operation_for(resource).to_owned(),
             })
             .collect();
@@ -50,6 +53,7 @@ impl DeploymentPlan {
             .iter()
             .map(|secret| SecretPlanEntry {
                 name: secret.name.clone(),
+                target_worker: secret.worker.clone(),
                 required: secret.required,
                 value_included: false,
             })
