@@ -46,7 +46,8 @@ fn sample_inventory_matches_manifest_account_and_environment() {
     assert_eq!(inventory.environment, manifest.deployment.environment);
 
     let plan = build_plan(&manifest, &inventory).expect("non-destructive plan");
-    assert!(plan.safe_to_apply);
+    assert!(plan.conflicts_resolved);
+    assert!(!plan.apply_enabled);
     assert!(plan.approval_required);
     assert_eq!(plan.resources.len(), manifest.resources.len());
     assert!(
