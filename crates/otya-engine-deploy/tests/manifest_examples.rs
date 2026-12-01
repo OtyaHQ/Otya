@@ -76,9 +76,9 @@ fn incomplete_inventory_coverage_never_becomes_a_create_action() {
     let manifest = DeploymentManifest::from_toml(OPOINT_MANIFEST).expect("Opoint manifest");
     let mut inventory: Inventory =
         serde_json::from_str(OPOINT_INVENTORY).expect("sample inventory JSON");
-    inventory.coverage.retain(|item| {
-        item.kind != otya_engine_deploy::ResourceKind::D1Database
-    });
+    inventory
+        .coverage
+        .retain(|item| item.kind != otya_engine_deploy::ResourceKind::D1Database);
 
     let plan = build_plan(&manifest, &inventory).expect("plan");
     let database = plan
@@ -111,7 +111,13 @@ fn permission_missing_coverage_is_a_conflict_not_an_absent_resource() {
         .find(|resource| resource.kind == otya_engine_deploy::ResourceKind::D1Database)
         .expect("D1 resource");
     assert_eq!(database.action, PlanAction::Conflict);
-    assert!(database.reason.as_deref().unwrap_or_default().contains("PermissionMissing"));
+    assert!(
+        database
+            .reason
+            .as_deref()
+            .unwrap_or_default()
+            .contains("PermissionMissing")
+    );
     assert!(!plan.apply_enabled);
 }
 
