@@ -1,51 +1,56 @@
-# Otya Engine Control-Plane MVP
+# Otya Engine Customer Deployment Control-Plane MVP
 
-**Status:** first source-code foundation added; CI verification pending.  
-**Scope:** local manifest validation, desired-state preview and read-only Cloudflare token verification.
+**Status:** experimental source added in [PR #14](https://github.com/OtyaHQ/Otya/pull/14), stacked on the installable Engine workspace. Rust CI and review are pending.  
+**Purpose:** establish the first manifest, local inventory-planning and read-only Cloudflare authentication-check interfaces without modifying customer infrastructure.
 
-## What exists in this milestone
+## Source location
 
-- Rust workspace with `otya-core` and the `otya` CLI.
-- Versioned TOML manifest schema (schema version 1), with each resource binding and secret reference explicitly attached to a named Worker.
-- Strict manifest validation for application IDs, resource names, relative paths, duplicate resources/bindings and secret references.
-- Secret references contain names only. Unknown fields such as secret values are rejected.
-- Provider-neutral read-only inventory trait.
-- Deterministic desired-state plan preview. The plan explicitly says that live inventory is still required and apply is disabled.
-- Cloudflare API token verification through the documented `GET /user/tokens/verify` endpoint.
-- Token input is hidden in the terminal, is not persisted, is redacted in Debug output and is zeroized on drop.
-- Rust CI for formatting, tests and Clippy.
+The implementation is being added to the existing Rust Engine workspace, not a second Cargo workspace:
 
-## Commands in this milestone
+- `crates/otya-engine-deploy`: versioned customer deployment manifests and non-destructive local planning.
+- `crates/otya-engine-cloudflare`: isolated Cloudflare provider adapter.
+- `crates/otya-engine-cli`: user-facing commands backed by the same Engine workspace.
+- `examples/deployments/`: Opoint customer-owned resource-contract example, proposed OWeb resource-contract example and sample inventory.
+
+PR #14 is draft. The code has not yet passed its new CI run and is not a released installer.
+
+## Commands added for the MVP
 
 ```text
-otya manifest validate examples/customer-opoint/otya.toml
-otya plan examples/customer-opoint/otya.toml
+otya manifest check --file examples/deployments/opoint.otya.toml
+otya deploy plan --manifest examples/deployments/opoint.otya.toml --inventory examples/deployments/opoint-inventory.example.json
 otya cloudflare verify-token
-otya doctor
 ```
 
-The Cloudflare token check confirms only whether Cloudflare reports a token as active. It does not prove the token contains the permissions required by a deployment. The current connector is read-only and creates no Cloudflare resources.
+The deployment manifest is an experimental `otya.deployment/v1` TOML format. It describes application/version, deployment profile/environment, desired Cloudflare resource types/names, Worker bindings and secret references. Secret values and customer account IDs do not belong in the manifest.
 
-## Explicitly not implemented yet
+## Safety boundaries
 
-- Cloudflare OAuth flow or persistent secure credential storage.
-- Cloudflare account selection and inventory.
-- Per-resource permission/scope preflight.
-- Provisioning/apply, deletion, domain/DNS changes or secret writes.
-- Signed application artifact download or verification.
-- D1 migration application, backup or rollback.
-- Desktop application.
-- Opoint standalone build/profile and local customer identity.
+- The planner requires an explicit inventory snapshot with schema, provider, account reference and environment.
+- The planner reports create/keep/conflict and never emits a delete action.
+- Ambiguous matches and matches without provider resource IDs are conflicts.
+- Every generated plan sets `apply_enabled = false`. A conflict-free preview is not approval or permission to deploy.
+- The Cloudflare command prompts for a token with terminal input hidden and checks token status only. It does not persist the token or check account/resource scopes.
+- No Cloudflare resources, secrets, routes, domains or databases are created or changed by this MVP.
+
+## Not implemented
+
+- Cloudflare OAuth and account selection.
+- Account/resource inventory and scope/permission preflight.
+- Protected credential persistence and revocation.
+- Provisioning/apply, Worker deployment, bindings or secret injection.
+- Database migration execution, backup, rollback or recovery.
+- Signed artifact distribution.
+- Desktop application and customer-hosted management UI.
+- Opoint standalone identity/profile migration.
 - OWeb application source and deployment.
-- Production release or customer-account validation.
 
-## Next implementation gates
+## Acceptance gates
 
-1. Add account discovery and typed Cloudflare inventory using the selected account.
-2. Map each manifest resource to required scopes and account capabilities; check plan/availability.
-3. Generate a reviewed plan from observed and desired resource state.
-4. Add secure local credential persistence and revocation.
-5. Implement one resource type end to end in a disposable test account, behind explicit approval.
-6. Add signed artifact deployment, migration preflight and rollback before expanding resource coverage.
+1. Rust formatting, Clippy, all workspace tests, release build and minimum-supported Rust CI pass for PR #14.
+2. Opoint and proposed OWeb sample manifests validate; inventory tests prove account/environment mismatch and resource ambiguity fail closed.
+3. Add Cloudflare account identity/resource inventory without persisting credentials in manifests, logs or browser code.
+4. Add per-resource minimum-scope preflight and plan approval metadata.
+5. Only then propose one resource mutation in a disposable test Cloudflare account, with idempotency, audit, rollback and customer approval.
 
-No production Cloudflare account has been contacted by the repository changes in this milestone.
+The current source is a foundation, not a production deployment system. No production Cloudflare account was used for this change.
