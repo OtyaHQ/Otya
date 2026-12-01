@@ -2,6 +2,10 @@
 
 **Status:** product direction approved; installer, package verifier and customer-facing setup wizard remain implementation work.
 
+## Product boundary correction
+
+Opoint is one application with Android and OWeb clients. OWeb also contains the official Otya website, developer portal and authenticated owner/operator console; these are web areas with separate authorization scopes, not separate copies of Opoint. See [Product boundaries and offline operation](PRODUCT_BOUNDARIES_AND_OFFLINE.md).
+
 ## 1. What the Engine is
 
 Otya Engine is a portable application runtime and application platform. It provides the common contracts and tools that let independently installed applications run, connect to customer-owned services, expose APIs, manage their own lifecycle and receive controlled upgrades.
