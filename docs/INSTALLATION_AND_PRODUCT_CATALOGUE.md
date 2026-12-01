@@ -28,13 +28,13 @@ The customer normally installs or opens the Opoint mobile application, then sign
 
 For a customer-owned deployment, the company's technical operator uses the Otya installation kit to install the Opoint distribution into the company's chosen host and connect the customer's database and provider accounts. Opoint owns its business logic and schema contract; the customer owns the database service, data, credentials, domain, backups and provider billing.
 
-### B. Customer using OWeb
+### B. Customer using OWeb in a browser
 
-OWeb is the companion website for a company that already has Opoint. It is selected as an additional distribution and connected to that company's Opoint API. It can serve public business/site content and its approved authenticated browser experience.
+OWeb is the browser client of the same Opoint product used by the Android application. It is not a second business product or an additional distribution with a separate business database. Both clients call the same versioned Opoint API and use the same identity, company membership, permissions and business rules.
 
-OWeb does not contain a second copy of Opoint's financial rules and must never connect directly to Opoint's private business database. It needs a compatible Opoint API version and a reviewed browser session/BFF boundary. OWeb is not a substitute for the Opoint application or a future native computer client.
+The OWeb codebase also powers the official Otya public website and developer portal. The Otya public pages and Otya owner console belong to the Otya-operated installation; they are not copied into a customer Opoint package and do not grant customer users access to the Otya owner's Cloudflare account.
 
-A company without Opoint should not be offered OWeb as a standalone business-management product. It can still publish an independently designed static site with a different distribution if that product is built later.
+A customer can deploy the OWeb browser client beside their own Opoint API and use it over their local network where that deployment profile is supported. The browser client must use a secure session/BFF boundary and must never connect directly to Opoint's private database.
 
 ### C. Developer or organization creating another application
 
@@ -51,7 +51,7 @@ The first-run flow should be:
 1. **Choose install mode.** Embedded library, local operator installation, customer server/cloud host, or an existing Engine installation.
 2. **Check host support.** Verify operating system, CPU/ABI, runtime, disk, network and required host capabilities. Unsupported targets fail closed.
 3. **Install or select Engine.** Verify the signed Engine artifact, its digest and Engine API version before activation.
-4. **Choose a distribution.** For the current Otya product catalogue, select Opoint. Add OWeb only when a compatible Opoint installation is selected. A separate blank-app path is for developers.
+4. **Choose a product and clients.** Select Opoint as one product. Enable its Android and/or OWeb browser client. The Otya public website, developer portal and owner console are Otya-operated web areas, not customer add-ons. A separate blank-app path is for developers.
 5. **Choose the host and data providers.** The customer chooses the database, object storage, domain, email/SMS/payment integrations and other required services. The installer shows which are required, optional, unsupported or not yet implemented.
 6. **Connect accounts securely.** Use the provider's supported OAuth or narrow-scope credential flow. Store credentials in the OS or host secret manager, never in a browser bundle, ordinary manifest or source repository.
 7. **Run compatibility checks and show a plan.** Inspect the selected account and database, verify versions and permissions, show schema changes, data boundaries, requested scopes and cost/limit information where the provider supplies it.
@@ -74,7 +74,7 @@ For Opoint:
 
 For other applications, the Engine should support additional provider adapters as independent optional packages. A provider being listed in a catalogue does not prove the provider API is available, authorized, suitable or reliable.
 
-OWeb has no direct database requirement in its distribution manifest. It calls Opoint's authorized API.
+OWeb is represented as the browser-client component of the Opoint platform, not a separate customer product distribution. It has no direct database requirement and calls Opoint's authorized API. Otya's public site, owner console and developer portal are separately permissioned Otya-owned web areas and are not bundled into a customer Opoint distribution.
 
 ## 5. Independent installation and ownership
 
@@ -91,8 +91,7 @@ These categories should remain distinct:
 | Type | What it is | Example |
 |---|---|---|
 | Product distribution | Complete installable application with its own domain rules and API | Opoint |
-| Companion distribution | A separately packaged interface that depends on a product API | OWeb |
-| Client application | A mobile or desktop client for a product | Opoint Android client; future Opoint computer app |
+| Client application | A mobile or browser interface to one product | Opoint Android app and OWeb browser client; native computer client is future work |
 | Product module | A feature area inside one product and its permission/data model | POS, inventory, staff, accounting, agency workflows |
 | Developer template | A starting point for an independent application | Retail, booking, portal or API starter |
 | Engine extension/provider adapter | Reusable integration or platform capability, not a complete business product | PostgreSQL, Cloudflare, payment, email, storage adapters |
