@@ -6,11 +6,11 @@ pub mod planner;
 
 pub use distribution::{
     ArtifactSpec, BuildProvenance, ComponentKind, ComponentSpec, ConfigurationRequirement,
-    ConfigurationValueType, DatabaseEngine, DatabasePurpose, DatabaseRequirement,
-    DistributionKind, DistributionManifest, DistributionManifestError, DistributionSpec,
-    DistributionValidationIssue, HostTarget, LifecycleHooks, ProductDependency,
+    ConfigurationValueType, DISTRIBUTION_SCHEMA_VERSION, DatabaseEngine, DatabasePurpose,
+    DatabaseRequirement, DistributionKind, DistributionManifest, DistributionManifestError,
+    DistributionSpec, DistributionValidationIssue, HostTarget, LifecycleHooks, ProductDependency,
     ProviderRequirement, ReleaseChannel, SecretReference, SecretScope, SignatureAlgorithm,
-    SigningMetadata, TargetStatus, DISTRIBUTION_SCHEMA_VERSION,
+    SigningMetadata, TargetStatus,
 };
 pub use manifest::{
     ApplicationSpec, BindingSpec, DEPLOYMENT_SCHEMA_VERSION, DeploymentManifest, DeploymentProfile,
