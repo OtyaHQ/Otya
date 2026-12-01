@@ -50,6 +50,23 @@ Otya does not boot the computer, replace its kernel, manage its hardware as a ge
 
 The optional full Engine installation may include a local supervisor, management API and browser console. A small application can instead embed the Engine core and omit those services.
 
+## 2A. First-party Otya language and multi-language runtime
+
+Otya's own `.ot` language is a first-party language/toolchain for authoring applications and modules that target the Engine. It is not the Engine itself and must not become a hard requirement for every product.
+
+The architecture has four distinct layers:
+
+1. **Engine core/runtime:** language-neutral stable contracts, host adapters, capabilities, permission boundaries and application lifecycle.
+2. **Language toolchains:** the first-party `.ot` compiler/formatter/package tooling, plus supported Rust, Python, JavaScript/TypeScript and WebAssembly/component workflows where their runtime contracts are available.
+3. **Distribution packaging:** a compiled or packaged module declares its Engine/API compatibility, target hosts, capabilities, dependencies and signatures through the distribution contract.
+4. **Product distributions:** Opoint, OWeb and third-party applications combine modules, services and client packages into an installable product.
+
+The .ot toolchain should compile to a documented, portable Engine target (for example a versioned bytecode/WASM/component ABI chosen after prototype and benchmark work). Do not invent a separate incompatible runtime for every language. Define a stable host ABI and capability/import model first; then each language frontend targets it.
+
+The Engine must never require every customer application to be written in .ot. A customer may build an application in Rust or Python, use a supported web client, or combine languages. The core does not inspect or know which company installed it; installation-specific config and secrets are owned by that customer's Engine instance.
+
+The .ot compiler, standard library, package manager, debugger and language server are **not yet implemented in the current Engine branch**. They are separate deliverables and require their own conformance, security, reproducible-build and compatibility tests. The current CLI and `otya.distribution/v1` parser do not imply an .ot compiler exists.
+
 ## 3. Product distributions
 
 A distribution is a versioned, installable product package built on the Engine. It declares its Engine compatibility, components, host targets, required capabilities, integration contracts, installation lifecycle and update policy.
