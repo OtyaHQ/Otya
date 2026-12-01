@@ -1,6 +1,7 @@
-# Proposed OWeb customer-owned standalone profile.
-# This is a resource-contract example, not evidence that the OWeb application
-# source or deployment package is complete.
+# Proposed Cloudflare resource-plan example only.
+# OWeb is the companion website for an Opoint installation and must use its
+# versioned Opoint API; it must not connect directly to Opoint's primary DB.
+# This file is not a finished OWeb website or universal customer installer.
 schema_version = "otya.deployment/v1"
 
 [application]
