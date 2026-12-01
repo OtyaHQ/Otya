@@ -6,7 +6,7 @@
 
 Otya is installed and operated independently by the person or organization choosing to run it. Each installation owns its identity realm, user directory, signing keys, workspaces, projects, service configuration, data, provider accounts and deployment credentials. It is not a shared multi-tenant service: unrelated installations do not share users, services, data or control planes, and no Otya-hosted account or remote heartbeat is required.
 
-The Engine is headless: the Rust core and CLI do not need a hosted application or a GUI. The current experimental source includes a portable core, local operator CLI, early storage/SDK/deployment adapters and architecture documentation. It does not yet ship a complete service supervisor, product installer, production Opoint runtime, customer-ready offline profile or authenticated browser console. The longer-term operator experience can use the CLI or an optional OWeb console over a secured local/customer-owned control API; that UI is separate from the Engine binary. See [Private platform distribution](docs/PRIVATE_PLATFORM_DISTRIBUTION.md).
+The Engine is headless: the Rust core and CLI do not need a hosted application or a GUI. The current experimental source includes a portable core, local operator CLI, an initial Linux owner-only Unix-domain control socket, early storage/SDK/deployment adapters and architecture documentation. It does not yet ship a complete service supervisor, product installer, production Opoint runtime, customer-ready offline profile or authenticated browser console. The longer-term operator experience can use the CLI or an optional OWeb console over a secured local/customer-owned control API; that UI is separate from the Engine binary. See [Private platform distribution](docs/PRIVATE_PLATFORM_DISTRIBUTION.md) and [Local operator service](docs/LOCAL_OPERATOR_SERVICE.md).
 
 ## Target Engine capabilities
 
@@ -128,6 +128,7 @@ Repository visibility does not by itself grant permission to reuse, redistribute
 
 - [Engine architecture](docs/ARCHITECTURE.md)
 - [Engine releases and AI discovery](docs/ENGINE_RELEASES_AND_DISCOVERY.md)
+- [Local operator service](docs/LOCAL_OPERATOR_SERVICE.md)
 - [MCP architecture and security boundaries](docs/MCP_ARCHITECTURE.md)
 - [Otya brand and product identity](docs/BRAND_AND_PRODUCT_IDENTITY.md)
 - [Bring-your-own-infrastructure provider connections](docs/BYI_PROVIDER_CONNECTIONS.md)
