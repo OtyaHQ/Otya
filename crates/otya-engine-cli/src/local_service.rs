@@ -169,9 +169,7 @@ pub fn status(instance: Option<&str>) -> Result<ServiceStatus, String> {
         Err(error) => return Err(format!("could not inspect operator socket: {error}")),
     };
 
-    if !socket_metadata.file_type().is_socket()
-        || socket_metadata.uid() != parent_metadata.uid()
-    {
+    if !socket_metadata.file_type().is_socket() || socket_metadata.uid() != parent_metadata.uid() {
         return Err(
             "operator socket path is not a socket owned by this runtime directory owner".to_owned(),
         );
