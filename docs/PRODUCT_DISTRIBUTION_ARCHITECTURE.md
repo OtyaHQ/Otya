@@ -143,7 +143,7 @@ The planned versioned distribution manifest should declare:
 
 The installer should validate the package and host first, display the exact resources/permissions it will use, verify database compatibility, and produce a non-mutating installation plan. Mutations require explicit customer approval. Updates must support staged rollout, health verification and a documented recovery path.
 
-This distribution manifest is a target contract, not an already implemented parser. The current `otya.deployment/v1` Cloudflare manifest is a narrower experimental Cloudflare resource-planning format. It must not be mistaken for the universal Opoint/OWeb application installer or as proof that customers must use D1.
+The initial strict `otya.distribution/v1` descriptor parser and `otya distribution check` CLI exist on the Engine draft branch. The schema is experimental and does not yet resolve dependencies, verify signed package artifacts, generate install plans or install products. The current `otya.deployment/v1` Cloudflare manifest is a separate provider-specific resource-planning format. Neither descriptor is a production installer or proof that customers must use D1.
 
 ## 7. Hosting and support responsibility
 
@@ -158,7 +158,7 @@ If a customer chooses a provider such as Cloudflare, AWS or a managed database s
 The current Engine repository contains an experimental Rust core, CLI, SQLite adapter, small application SDK, Cloudflare Worker host example, deployment manifest/planner and read-only Cloudflare inventory adapter. The latest inspected CI for implementation revision `3c880c3` passed the stable Rust quality/tests and Rust 1.85 jobs, Android portable-core targets, WebAssembly portable-core compilation, and the headless Cloudflare Worker package/profile check.
 
 These checks do not establish production readiness. The following remain incomplete or unverified:
-- universal distribution manifest parser and package installer;
+- signed distribution package archives/verification, dependency resolution and customer installer (the initial descriptor parser/CLI exists on the draft branch);
 - Opoint distribution packaging and end-to-end install;
 - the initial OWeb static browser-workspace shell exists, but its authenticated Opoint API/session integration and complete workspace are not implemented;
 - generic customer database adapter contract and PostgreSQL production adapter;
