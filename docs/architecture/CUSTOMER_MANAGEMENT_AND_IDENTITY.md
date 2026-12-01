@@ -3,10 +3,11 @@
 Status: Approved architecture specification; implementation not yet complete.
 Parent: [Customer-Owned Cloudflare Deployment Architecture](CUSTOMER_OWNED_CLOUDFLARE_DEPLOYMENT.md)
 Decision: [ADR 0002 — Customer-Owned Control Plane](../decisions/0002-customer-owned-control-plane.md)
+Compatibility: [Opoint and OWeb Deployment Compatibility Audit](OPoint_OWeb_DEPLOYMENT_COMPATIBILITY_AUDIT.md)
 
 ## 1. Management surfaces
 
-Otya provides two management surfaces that use the same engine contracts:
+Otya provides two management surfaces that use the same engine contracts.
 
 ### Local desktop application
 - A guided installer and first-run setup experience.
@@ -50,18 +51,22 @@ The desktop UI must not implement its own provisioning logic. It calls the same 
 - Does not expose infrastructure administration actions that require account-wide Cloudflare authority.
 - Continues to operate when the local desktop app is closed or the customer's GitHub account is unavailable.
 
-## 2. Three-plane architecture
+## 2. Three-plane and deployment-profile architecture
 
 1. **Local control plane:** Otya Engine, desktop app and CLI. Holds the customer's delegated infrastructure credential in the local OS credential store. Executes plan/apply, deployment, migrations and infrastructure reconciliation.
 2. **Customer application plane:** Opoint and OWeb Workers, databases, storage, queues and customer-hosted dashboards. Owns and processes customer data.
-3. **Optional Otya service plane:** signed release metadata, artifact distribution, documentation, optional Otya ID federation and managed platform communications. It is not the customer application runtime and must not be required for core customer transactions.
+3. **Optional Otya service plane:** signed release metadata, artifact distribution, documentation, optional Otya ID federation, managed email and native push delivery. It is not the customer application runtime and must not be required for core customer transactions.
+
+Two profiles coexist:
+- The existing Otya ecosystem profile preserves its central identity/gateway integration until a separately reviewed change is approved.
+- The customer-owned standalone profile runs in the customer's Cloudflare account and has customer-local identity by default. It must not depend on private service bindings into another Cloudflare account.
 
 The three planes use versioned, authenticated interfaces. Avoid a hidden always-on Otya dependency.
 
 ## 3. Identity model
 
-### Default: customer-local identity
-Each deployment owns its users, organization memberships, sessions, roles, recovery policy and audit events. For a suite deployment, Opoint and OWeb may use one customer-local identity service. Separate customer deployments remain separate identity/security boundaries unless the customer explicitly configures federation.
+### Standalone default: customer-local identity
+Each standalone deployment owns its users, organization memberships, sessions, roles, recovery policy and audit events. For a suite deployment, Opoint and OWeb may use one customer-local identity service. Separate customer deployments remain separate identity/security boundaries unless the customer explicitly configures federation.
 
 Identity requirements:
 - Secure password hashing using a maintained, parameterized password-hashing implementation.
@@ -79,8 +84,10 @@ Otya ID may act as an optional identity provider/federation service through stan
 
 Otya ID must not silently become the source of truth for customer business permissions. Customer-local membership and role assignments remain authoritative. A federated login proves identity; it does not grant business privileges by itself.
 
-### Existing OID compatibility
-Before any migration, inventory OID's current account model, credential/session format, token claims, recovery flow and dependent applications. Implement a compatibility adapter or explicit migration plan. Never delete or invalidate existing identity records without a tested migration, customer communication and rollback path.
+### Existing Otya ecosystem identity compatibility
+The current Otya ecosystem profile continues to use its existing shared identity authority. Do not change that profile as a side effect of creating standalone customer installs.
+
+Before any future OID migration, inventory the current account model, credential/session format, token claims, recovery flow and dependent applications. Implement a compatibility adapter or explicit migration plan. Never delete or invalidate existing identity records without a tested migration, customer communication and rollback path.
 
 ## 4. Credential and secret boundaries
 
@@ -96,9 +103,10 @@ Before any migration, inventory OID's current account model, credential/session 
 If Otya's optional service plane is unavailable:
 - Existing Opoint and OWeb deployments continue serving customer traffic.
 - Customer-local authentication continues.
-- Business records, ledger operations and locally configured provider integrations continue subject to their own providers' availability.
+- Business records, ledger operations and locally configured payment/banking integrations continue subject to their own providers' availability.
+- Customer-configured transactional SMS continues subject to its selected provider's availability.
 - The local engine can manage deployments using cached, verifiably signed release metadata and artifacts where available.
-- New releases, optional central identity, Otya-managed email/SMS and central entitlement checks may be unavailable, and must be shown as such.
+- New releases, Otya ID federation, Otya-managed email, native push and central entitlement checks may be unavailable, and must be shown as such.
 - No central outage may silently corrupt or lock customer data.
 
 License design must not make core data access or transaction processing contingent on contacting Otya for every request. Any paid-feature enforcement must be documented, bounded and include a safe recovery/grace policy.
@@ -112,5 +120,5 @@ License design must not make core data access or transaction processing continge
 - Create and recover a customer-local administrator without Otya ID.
 - Enable Otya ID federation, verify login, then disable federation and confirm the local recovery administrator still works.
 - Verify a federated user receives no business permissions without explicit local membership and role assignment.
-- Run OID compatibility/migration tests against representative existing accounts before changing production identity behavior.
+- Verify the existing Otya ecosystem identity profile remains unchanged.
 - Verify secret rotation, redaction, revocation and export behavior.
