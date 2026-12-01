@@ -4,6 +4,8 @@ members = [
     "crates/otya-engine-cli",
     "crates/otya-engine-storage-sqlite",
     "crates/otya-engine-sdk",
+    "crates/otya-engine-deploy",
+    "crates/otya-engine-cloudflare",
     "examples/catalog-app",
 ]
 resolver = "3"

@@ -6,9 +6,13 @@ use std::{
     process::ExitCode,
 };
 
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
+use otya_engine_cloudflare::{CloudflareApiToken, CloudflareClient, CloudflareTokenVerifier};
 use otya_engine_core::{
     DiagnosticSeverity, StorageConfig, discover_engine_paths_for, parse_config,
+};
+use otya_engine_deploy::{
+    DeploymentManifest, DistributionManifest, Environment, Inventory, build_plan,
 };
 
 #[cfg(target_os = "linux")]
@@ -62,6 +66,26 @@ enum Command {
         #[command(subcommand)]
         command: ConfigCommand,
     },
+    /// Validate a customer-owned application deployment manifest.
+    Manifest {
+        #[command(subcommand)]
+        command: ManifestCommand,
+    },
+    /// Validate an Otya product distribution descriptor.
+    Distribution {
+        #[command(subcommand)]
+        command: DistributionCommand,
+    },
+    /// Preview resource changes against an explicit inventory snapshot.
+    Deploy {
+        #[command(subcommand)]
+        command: DeployCommand,
+    },
+    /// Read-only connection checks for supported infrastructure providers.
+    Cloudflare {
+        #[command(subcommand)]
+        command: CloudflareCommand,
+    },
     /// Initialize or check an operator-owned local storage backend.
     Storage {
         #[command(subcommand)]
@@ -88,6 +112,73 @@ enum StorageCommand {
 }
 
 #[derive(Debug, Subcommand)]
+enum ManifestCommand {
+    /// Parse and validate a deployment manifest.
+    Check {
+        /// Path to the application deployment manifest.
+        #[arg(long, value_name = "FILE")]
+        file: PathBuf,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum DistributionCommand {
+    /// Parse and validate an `otya.distribution/v1` descriptor. This does not install or deploy anything.
+    Check {
+        /// Path to the product distribution descriptor.
+        #[arg(long, value_name = "FILE")]
+        file: PathBuf,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum DeployCommand {
+    /// Compare declared resources with an explicit inventory snapshot. This never mutates infrastructure.
+    Plan {
+        /// Application deployment manifest.
+        #[arg(long, value_name = "FILE")]
+        manifest: PathBuf,
+        /// Inventory JSON captured for the same Cloudflare account and environment.
+        #[arg(long, value_name = "FILE")]
+        inventory: PathBuf,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum CloudflareCommand {
+    /// Verify an API token using a hidden prompt. The token is never saved.
+    VerifyToken,
+    /// List Cloudflare accounts visible to the supplied token (read-only).
+    Accounts,
+    /// Print read-only resource inventory and per-service permission coverage.
+    Inventory {
+        /// Explicit customer Cloudflare account ID.
+        #[arg(long, value_name = "ACCOUNT_ID")]
+        account_id: String,
+        /// Target application environment.
+        #[arg(long, value_enum, default_value_t = CliEnvironment::Development)]
+        environment: CliEnvironment,
+    },
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum CliEnvironment {
+    Development,
+    Staging,
+    Production,
+}
+
+impl From<CliEnvironment> for Environment {
+    fn from(value: CliEnvironment) -> Self {
+        match value {
+            CliEnvironment::Development => Self::Development,
+            CliEnvironment::Staging => Self::Staging,
+            CliEnvironment::Production => Self::Production,
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
 enum ConfigCommand {
     /// Create a private starter configuration without overwriting existing files.
     Init {
@@ -106,6 +197,19 @@ enum ConfigCommand {
         #[arg(long)]
         json: bool,
     },
+}
+
+fn prompt_cloudflare_token() -> Result<String, String> {
+    rpassword::prompt_password("Cloudflare API token (input hidden; not saved): ")
+        .map_err(|error| format!("could not read token from terminal: {error}"))
+}
+
+fn connect_cloudflare() -> Result<CloudflareClient, String> {
+    let token =
+        CloudflareApiToken::new(prompt_cloudflare_token()?).map_err(|error| error.to_string())?;
+    let client = CloudflareClient::new(token).map_err(|error| error.to_string())?;
+    client.verify_token().map_err(|error| error.to_string())?;
+    Ok(client)
 }
 
 fn main() -> ExitCode {
@@ -156,6 +260,138 @@ fn run(cli: Cli) -> Result<(), String> {
         Command::Config { command } => match command {
             ConfigCommand::Init { instance, json } => init_config(instance.as_deref(), json)?,
             ConfigCommand::Validate { file, json } => validate_config(&file, json)?,
+        },
+        Command::Manifest { command } => match command {
+            ManifestCommand::Check { file } => {
+                let content = fs::read_to_string(&file)
+                    .map_err(|error| format!("cannot read {}: {error}", file.display()))?;
+                let manifest = DeploymentManifest::from_toml(&content)
+                    .map_err(|error| format!("{}: {error}", file.display()))?;
+                println!(
+                    "Manifest valid: {} {} ({}) — {} resources, {} secret references",
+                    manifest.application.name,
+                    manifest.application.version,
+                    manifest.application.id,
+                    manifest.resources.len(),
+                    manifest.secrets.len()
+                );
+            }
+        },
+        Command::Distribution { command } => match command {
+            DistributionCommand::Check { file } => {
+                let content = fs::read_to_string(&file)
+                    .map_err(|error| format!("cannot read {}: {error}", file.display()))?;
+                let manifest = DistributionManifest::from_toml(&content)
+                    .map_err(|error| format!("{}: {error}", file.display()))?;
+                println!(
+                    "Distribution valid: {} {} ({}) — {} targets, {} components, {} dependencies, {} database adapters, {} capabilities, {} secret references",
+                    manifest.distribution.name,
+                    manifest.distribution.version,
+                    manifest.distribution.id,
+                    manifest.targets.len(),
+                    manifest.components.len(),
+                    manifest.dependencies.len(),
+                    manifest.databases.len(),
+                    manifest.capabilities.len(),
+                    manifest.secrets.len()
+                );
+                println!(
+                    "Descriptor validation only; no package was installed and no infrastructure was changed."
+                );
+            }
+        },
+        Command::Deploy { command } => match command {
+            DeployCommand::Plan {
+                manifest,
+                inventory,
+            } => {
+                let manifest_content = fs::read_to_string(&manifest)
+                    .map_err(|error| format!("cannot read {}: {error}", manifest.display()))?;
+                let manifest_value = DeploymentManifest::from_toml(&manifest_content)
+                    .map_err(|error| format!("{}: {error}", manifest.display()))?;
+                let inventory_content = fs::read_to_string(&inventory)
+                    .map_err(|error| format!("cannot read {}: {error}", inventory.display()))?;
+                let inventory_value: Inventory =
+                    serde_json::from_str(&inventory_content).map_err(|error| {
+                        format!("{}: invalid inventory JSON: {error}", inventory.display())
+                    })?;
+                let plan = build_plan(&manifest_value, &inventory_value)
+                    .map_err(|error| error.to_string())?;
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&plan)
+                        .map_err(|error| format!("could not encode deployment plan: {error}"))?
+                );
+                if !plan.conflicts_resolved {
+                    eprintln!("plan contains resource conflicts; it must not be applied");
+                } else if plan.approval_required {
+                    eprintln!("customer approval is required before any future apply operation");
+                }
+                eprintln!(
+                    "apply is disabled in this release; this command only prints a non-destructive preview."
+                );
+            }
+        },
+        Command::Cloudflare { command } => match command {
+            CloudflareCommand::VerifyToken => {
+                let input = prompt_cloudflare_token()?;
+                let token = CloudflareApiToken::new(input).map_err(|error| error.to_string())?;
+                let verifier = CloudflareTokenVerifier::new().map_err(|error| error.to_string())?;
+                let result = verifier.verify(&token).map_err(|error| error.to_string())?;
+
+                println!("Cloudflare API token is active.");
+                println!("Token identifier: {}", result.id);
+                if let Some(expires_on) = result.expires_on {
+                    println!("Expires on: {expires_on}");
+                }
+                println!(
+                    "This check verifies token status only. Account and resource permissions are not yet checked."
+                );
+            }
+            CloudflareCommand::Accounts => {
+                let client = connect_cloudflare()?;
+                let accounts = client.list_accounts().map_err(|error| error.to_string())?;
+                if accounts.is_empty() {
+                    println!("No Cloudflare accounts were returned for this token.");
+                } else {
+                    println!("Cloudflare accounts visible to this token:");
+                    for account in accounts {
+                        println!("{}  {}", account.id, account.name);
+                    }
+                }
+                println!("Read-only account discovery; no Cloudflare resources were changed.");
+            }
+            CloudflareCommand::Inventory {
+                account_id,
+                environment,
+            } => {
+                let client = connect_cloudflare()?;
+                let inventory = client
+                    .inventory(&account_id, environment.into())
+                    .map_err(|error| error.to_string())?;
+
+                for coverage in &inventory.coverage {
+                    eprintln!(
+                        "{:?}: {:?}{}",
+                        coverage.kind,
+                        coverage.status,
+                        coverage
+                            .required_permission
+                            .as_ref()
+                            .map(|permission| format!(" (minimum read permission: {permission})"))
+                            .unwrap_or_default()
+                    );
+                }
+
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&inventory)
+                        .map_err(|error| format!("could not encode inventory: {error}"))?
+                );
+                eprintln!(
+                    "Read-only inventory only. Missing/unsupported coverage blocks creation plans; no resource was changed."
+                );
+            }
         },
         Command::Storage { command } => match command {
             StorageCommand::Init { config, json } => storage_action(&config, true, json)?,

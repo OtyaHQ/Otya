@@ -1,6 +1,6 @@
 # Otya Engine Implementation Status
 
-**Status date:** 2026-11-28
+**Status date:** 2026-12-01
 
 ## Implemented in the engine-only branch
 
@@ -74,3 +74,62 @@ The CI results verify the tested Linux workspace and portable-core target compil
 ## Release status
 
 The branch is an experimental foundation, not a production-ready engine. CI passing is necessary but not sufficient for production readiness. Installation, upgrade, migration, secure configuration lifecycle, backup/restore, fault-injection, security and multi-distribution platform acceptance tests remain outstanding.
+
+
+## Customer-owned deployment foundation — read-only inventory added (2026-12-01)
+
+The branch `engine-only/cloudflare-control-plane-readonly` adds an experimental customer deployment-planning and Cloudflare inventory slice to the existing Rust workspace. It is stacked on the installable Engine architecture branch.
+
+Added crates:
+- `otya-engine-deploy`: strict experimental `otya.deployment/v1` manifest parser and local inventory planner.
+- `otya-engine-cloudflare`: isolated Cloudflare provider adapter for token verification, account discovery and read-only resource inventory.
+
+CLI commands:
+- `otya manifest check --file FILE`
+- `otya deploy plan --manifest FILE --inventory FILE`
+- `otya cloudflare verify-token`
+- `otya cloudflare accounts`
+- `otya cloudflare inventory --account-id ID --environment development|staging|production`
+
+The Opoint and proposed OWeb manifests are under `examples/deployments/`. They declare resource names, Worker bindings and secret references only; they do not contain account IDs, API tokens or credential values.
+
+Inventory coverage is tracked independently for Workers, D1, R2, KV, Queues and Durable Object namespaces. Custom-domain coverage is explicitly marked unsupported in this slice. A 401, 403, failed request, unsupported endpoint or missing coverage is never represented as an empty, complete resource list. The planner turns any incomplete coverage for a required resource type into a conflict rather than inferring that a resource is absent.
+
+Safety boundaries:
+- Account listing and resource inventory are read-only.
+- Token entry is hidden in the terminal; the token is not persisted by these commands.
+- Per-service minimum read permissions are recorded in inventory coverage.
+- The planner requires an explicit inventory snapshot, validates provider/account/environment, emits create/keep/conflict, and never generates delete actions.
+- Every plan has `apply_enabled = false`; no CLI apply command exists in this milestone.
+- MCP is not involved in authorization or provisioning.
+
+Validation status:
+- The earlier implementation revision passed stable Rust formatting, Clippy, workspace tests, CLI/storage smoke tests, example manifest and offline plan checks, release build, and the Rust 1.85 minimum-version job (Engine CI run 486).
+- The expanded read-only account/inventory slice is being checked in a subsequent CI run. Do not treat this new slice as validated until that run completes successfully.
+- No Cloudflare token was supplied to this work session and no customer Cloudflare account was contacted by the repository edits. No resource, production Worker, route, domain, D1 database, secret or payment setting was changed.
+- The code remains experimental and is not merged to the installable Engine branch or main.
+
+Not included: Cloudflare OAuth, secure local credential persistence, complete permission/scope preflight, secret injection, Worker deployment, resource creation or update, D1 migrations, signed artifact distribution, rollback, desktop UI, customer-local identity, or OWeb application source.
+
+
+## Product distribution decision (2026-12-01)
+
+**This section supersedes any older wording above that could imply Opoint and OWeb are one hosted Otya service or that Cloudflare D1 is mandatory for every customer.** Otya Engine is an application platform/runtime foundation, not an operating system. Opoint and OWeb are separately installable product distributions built on it. A standalone customer company receives an isolated installation in infrastructure it controls; Opoint integrates with the customer's selected supported database. D1 is an optional Cloudflare adapter, not a universal customer requirement. OWeb is the companion browser website for an Opoint installation and must consume the Opoint API rather than connect directly to the primary database. The current Otya-operated Opoint Cloudflare/D1 + OEnd/OID profile remains intact until a separately tested standalone migration exists.
+
+The accepted product architecture is in [PRODUCT_DISTRIBUTION_ARCHITECTURE.md](PRODUCT_DISTRIBUTION_ARCHITECTURE.md). The initial strict `otya.distribution/v1` descriptor parser and `otya distribution check` CLI now exist on this draft branch. Signed package archives/verification, dependency resolution, install planning and the customer installer remain unimplemented. The customer relational database adapters are Opoint backend work (OtyaHQ/OPoint#188); the Engine SQLite adapter remains only Engine-local KV state. OWeb authentication/integration and the Opoint desktop client also remain incomplete.
+
+
+## Product distribution descriptor implementation (2026-12-01)
+
+The deploy crate now contains an initial strict `otya.distribution/v1` descriptor parser, distinct from the provider-specific `otya.deployment/v1` Cloudflare resource planner. The distribution descriptor declares product identity/kind/release channel, Engine and API semver requirements, host target readiness, component versions/readiness, product dependencies/API compatibility, database engine/version/readiness, capability requirements, and secret reference names/purpose only.
+
+The OWeb sample is a browser-workspace distribution depending on a compatible Opoint API and declaring no separate database. The Opoint sample records current/prototype/planned readiness explicitly; Windows/macOS desktop targets are marked planned. These are descriptors/examples, not proof those targets/packages are released.
+
+CLI validation is available with `otya distribution check --file FILE`. The parser rejects unknown fields, malformed identifiers and semver ranges, duplicate IDs/targets/adapters/capabilities/secrets, self-dependencies and raw secret-value fields. It performs descriptor validation only. Package archives, cryptographic signature/provenance/SBOM verification, dependency resolution, install plans and an installer remain unimplemented.
+
+Validation state: Engine CI run [46664829296](https://github.com/OtyaHQ/Otya/actions/runs/46664829296) passed formatting, Clippy, the full workspace tests, CLI/storage smoke checks, customer-owned deployment manifest validation, explicit `otya distribution check` CLI runs for both Opoint and OWeb examples, release build and Rust 1.85 compile/tests for head `e5a282b`. The earlier Android/WebAssembly/Worker portability lane validated the portable core, not the descriptor CLI.
+
+
+## First-party language toolchain boundary (2026-12-01)
+
+Otya's .ot language is planned as a first-party language frontend/toolchain targeting the Engine's stable, language-neutral host ABI. It is not the Engine itself, and the Engine must remain capable of hosting supported Rust, Python, JavaScript/TypeScript and WebAssembly modules where appropriate. The current branch does not contain an .ot parser, compiler, VM, standard library, formatter, language server or package manager. This scope is tracked in issue #19 and must target the versioned Engine runtime/distribution contracts rather than inventing a parallel runtime.

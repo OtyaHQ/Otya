@@ -1,0 +1,77 @@
+schema_version = "otya.distribution/v1"
+
+[distribution]
+id = "opoint"
+name = "Opoint"
+version = "0.1.0"
+kind = "application"
+release_channel = "preview"
+
+[engine]
+version_requirement = ">=0.1.0, <0.2.0"
+api_version_requirement = ">=1.0.0, <2.0.0"
+
+[[targets]]
+platform = "linux"
+status = "prototype"
+
+[[targets]]
+platform = "cloudflare_workers"
+status = "prototype"
+
+[[targets]]
+platform = "android"
+status = "prototype"
+
+[[targets]]
+platform = "web_static"
+status = "prototype"
+
+[[targets]]
+platform = "windows"
+status = "planned"
+
+[[targets]]
+platform = "macos"
+status = "planned"
+
+[[components]]
+id = "business-api"
+kind = "api"
+version = "0.1.0"
+status = "prototype"
+required = true
+
+[[components]]
+id = "android-client"
+kind = "android_app"
+version = "0.1.0"
+status = "prototype"
+required = true
+
+[[components]]
+id = "desktop-client"
+kind = "desktop_app"
+version = "0.1.0"
+status = "planned"
+required = false
+
+[[databases]]
+engine = "sqlite"
+version_requirement = ">=3.37.0, <4.0.0"
+status = "implemented"
+
+[[databases]]
+engine = "postgresql"
+version_requirement = ">=14.0.0, <20.0.0"
+status = "planned"
+
+[[capabilities]]
+name = "storage.transactions"
+
+[[capabilities]]
+name = "http.server"
+
+[[secrets]]
+name = "OPOINT_SESSION_SIGNING_KEY"
+purpose = "Server-side signing secret; resolve from the customer's protected secret store."

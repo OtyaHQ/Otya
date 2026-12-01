@@ -1,0 +1,35 @@
+schema_version = "otya.distribution/v1"
+
+[distribution]
+id = "oweb"
+name = "OWeb"
+version = "0.1.0"
+kind = "browser_workspace"
+release_channel = "preview"
+
+[engine]
+version_requirement = ">=0.1.0, <0.2.0"
+api_version_requirement = ">=1.0.0, <2.0.0"
+
+[[targets]]
+platform = "web_static"
+status = "prototype"
+
+[[components]]
+id = "browser-workspace"
+kind = "web_workspace"
+version = "0.1.0"
+status = "prototype"
+required = true
+
+[[dependencies]]
+distribution_id = "opoint"
+version_requirement = ">=0.1.0, <0.2.0"
+api_version_requirement = ">=1.0.0, <2.0.0"
+required = true
+
+[[capabilities]]
+name = "http.client"
+
+[[capabilities]]
+name = "session.browser"
