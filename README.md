@@ -6,9 +6,11 @@
 
 Otya is installed and operated independently by the person or organization choosing to run it. Each installation owns its identity realm, user directory, signing keys, workspaces, projects, service configuration, data, provider accounts and deployment credentials. It is not a shared multi-tenant service: unrelated installations do not share users, services, data or control planes, and no Otya-hosted account or remote heartbeat is required.
 
-The Rust core remains headless and portable, while the complete installation includes a local operator control plane and browser-based management console. An operator can use the UI without a terminal or use the CLI, SDK and APIs for development and automation. Workloads can run embedded, as local/server services, or through host adapters such as Cloudflare Workers. Otya is not a mandatory hosted SaaS or an Android/iOS app-store client. See [Private platform distribution](docs/PRIVATE_PLATFORM_DISTRIBUTION.md).
+The Engine is headless: the Rust core and CLI do not need a hosted application or a GUI. The current experimental source includes a portable core, local operator CLI, early storage/SDK/deployment adapters and architecture documentation. It does not yet ship a complete service supervisor, product installer, production Opoint runtime, customer-ready offline profile or authenticated browser console. The longer-term operator experience can use the CLI or an optional OWeb console over a secured local/customer-owned control API; that UI is separate from the Engine binary. See [Private platform distribution](docs/PRIVATE_PLATFORM_DISTRIBUTION.md).
 
-## What the engine provides
+## Target Engine capabilities
+
+The list below describes the intended platform surface; it is not a statement that every service is already shipped. The current implemented subset and remaining acceptance gates are tracked in the roadmap and reliability documents.
 
 - A reusable Rust core with stable, versioned interfaces.
 - An embeddable library for applications, with native bindings where needed.
@@ -28,7 +30,7 @@ The engine does not silently create a central Otya service or send customer data
 
 ## Opoint, OWeb and the Engine
 
-Opoint is one business platform with two primary clients: the Opoint Android application and OWeb in the browser. OWeb also carries the official Otya public website, developer portal and authenticated owner/operator console. Those areas use distinct authorization boundaries; Android and the OWeb customer interface use the same Opoint API and business data. The Otya owner's Cloudflare deployment is an owner-operated instance, not a hosting dependency imposed on customers. See [product boundaries and offline operation](docs/PRODUCT_BOUNDARIES_AND_OFFLINE.md).
+Opoint is one business platform with two primary clients: the Opoint Android application and OWeb in the browser. Both use the same versioned Opoint API and business rules. OWeb also serves the official Otya public website and separately permissioned developer/owner areas. Otya public pages and owner tools are not bundled into customer Opoint installations. The Otya owner's Cloudflare deployment is an owner-operated instance, not a customer hosting dependency. See [product boundaries and offline operation](docs/PRODUCT_BOUNDARIES_AND_OFFLINE.md).
 
 Otya Engine is headless. GitHub Releases are its software distribution channel; OWeb is the discovery and management portal for the Otya-operated installation. Customers can run supported Engine/Opoint packages locally or on infrastructure they own. Offline retail is a target profile, not yet a released one-click installer. See [installation and product catalogue](docs/INSTALLATION_AND_PRODUCT_CATALOGUE.md).
 
@@ -38,7 +40,7 @@ Otya is the foundation developers build on, not one monolithic application. The 
 
 ## Create applications with Otya AI
 
-Otya is intended to let developers and non-developers describe an application, review a versioned blueprint, connect infrastructure they own, and approve a safe provisioning/deployment plan. Cloudflare is the first-class guided provider through its official OAuth/MCP integration; other providers and self-hosted targets remain supported through adapters. Otya does not host the resulting applications or databases. The AI builder, MCP client, provisioning engine and visual Studio are roadmap capabilities, not shipped features. See [AI application builder and infrastructure provisioning](docs/AI_APPLICATION_BUILDER_ARCHITECTURE.md).
+Otya is intended to let developers and non-developers describe an application, review a versioned blueprint, connect infrastructure they own, and approve a safe provisioning/deployment plan. Cloudflare is a planned guided provider through a narrow-scope, owner-authorized connection; the current Cloudflare adapter is read-only. The AI builder, MCP servers, write-capable provisioning engine and visual Studio are roadmap capabilities, not shipped features. See [AI application builder and infrastructure provisioning](docs/AI_APPLICATION_BUILDER_ARCHITECTURE.md), [MCP architecture](docs/MCP_ARCHITECTURE.md) and [Engine releases and AI discovery](docs/ENGINE_RELEASES_AND_DISCOVERY.md).
 
 ## Build as an independent operator
 
@@ -125,8 +127,8 @@ Repository visibility does not by itself grant permission to reuse, redistribute
 ## Start here
 
 - [Engine architecture](docs/ARCHITECTURE.md)
-- [Otya brand and product identity](docs/BRAND_AND_PRODUCT_IDENTITY.md)
-- [Bring-your-own-infrastructure provider connections](docs/BYI_PROVIDER_CONNECTIONS.md)
+- [Engine releases and AI discovery](docs/ENGINE_RELEASES_AND_DISCOVERY.md)
+- [MCP architecture and security boundaries](docs/MCP_ARCHITECTURE.md)
 - [Otya brand and product identity](docs/BRAND_AND_PRODUCT_IDENTITY.md)
 - [Bring-your-own-infrastructure provider connections](docs/BYI_PROVIDER_CONNECTIONS.md)
 - [Private platform distribution: identity, UI and integrated services](docs/PRIVATE_PLATFORM_DISTRIBUTION.md)
