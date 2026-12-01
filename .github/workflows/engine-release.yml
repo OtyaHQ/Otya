@@ -1,0 +1,122 @@
+name: Otya Engine CLI preview release
+
+on:
+  push:
+    tags:
+      - 'engine-cli-v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: otya-engine-cli-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-linux-x86_64:
+    name: Build and publish Linux x86_64 CLI preview
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - name: Check out the tagged source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install system SQLite library
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libsqlite3-dev pkg-config
+
+      - name: Install stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt --component clippy
+          rustup default stable
+
+      - name: Validate tag and CLI package version
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG_VERSION="${GITHUB_REF_NAME#engine-cli-v}"
+          if [[ ! "$TAG_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Expected tag engine-cli-vX.Y.Z; got $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+          PACKAGE_VERSION="$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(p["version"] for p in d["packages"] if p["name"] == "otya-engine-cli"))')"
+          if [[ "$TAG_VERSION" != "$PACKAGE_VERSION" ]]; then
+            echo "Tag version $TAG_VERSION does not match otya-engine-cli $PACKAGE_VERSION" >&2
+            exit 1
+          fi
+
+      - name: Format and test workspace
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace --all-targets
+
+      - name: Build Linux x86_64 operator CLI
+        run: cargo build -p otya-engine-cli --release --locked
+
+      - name: Smoke-test the binary
+        run: |
+          ./target/release/otya --version
+          ./target/release/otya --help
+
+      - name: Assemble honest CLI preview package
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#engine-cli-v}"
+          PACKAGE="otya-engine-cli-${VERSION}-linux-x86_64"
+          mkdir -p "dist/${PACKAGE}"
+          install -m 0755 target/release/otya "dist/${PACKAGE}/otya"
+          cat > "dist/${PACKAGE}/INSTALL.txt" <<'EOF'
+          Otya Engine operator CLI preview
+          Target: Linux x86_64 GNU
+          This archive contains the experimental otya operator CLI only.
+          It is not a complete Engine service installer, Opoint server, Android
+          application, OWeb deployment or offline retail package.
+          The Linux SQLite adapter dynamically uses the host SQLite library.
+          Run otya --help to inspect the available local/operator commands.
+          Do not use this preview for production customer data.
+          EOF
+          cat > "dist/${PACKAGE}/release-manifest.json" <<EOF
+          {
+            "schema": "otya.engine-cli-release/v1",
+            "version": "${VERSION}",
+            "tag": "${GITHUB_REF_NAME}",
+            "artifact_kind": "operator_cli_preview",
+            "target": "linux-x86_64-unknown-linux-gnu",
+            "installer": false,
+            "opoint_offline_server": false,
+            "source_repository": "https://github.com/OtyaHQ/Otya",
+            "release_page": "https://github.com/OtyaHQ/Otya/releases"
+          }
+          EOF
+          tar -czf "dist/${PACKAGE}.tar.gz" -C "dist/${PACKAGE}" .
+          sha256sum "dist/${PACKAGE}.tar.gz" > "dist/${PACKAGE}.tar.gz.sha256"
+          cp "dist/${PACKAGE}/release-manifest.json" dist/release-manifest.json
+          cp "dist/${PACKAGE}/INSTALL.txt" dist/INSTALL.txt
+          sha256sum dist/*.tar.gz > dist/SHA256SUMS
+
+      - name: Generate signed build provenance attestation
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/*.tar.gz
+
+      - name: Publish public GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            dist/*.tar.gz \
+            dist/*.tar.gz.sha256 \
+            dist/SHA256SUMS \
+            dist/release-manifest.json \
+            dist/INSTALL.txt \
+            --verify-tag \
+            --prerelease \
+            --title "Otya Engine CLI ${GITHUB_REF_NAME#engine-cli-v} (preview)" \
+            --generate-notes
