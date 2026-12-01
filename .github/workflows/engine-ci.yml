@@ -99,6 +99,20 @@ jobs:
       - name: Build release binaries
         run: cargo build --workspace --release
 
+      - name: Build and test the per-user Linux CLI package
+        env:
+          OTYA_VERSION: 0.1.0-ci
+          OTYA_OUTPUT_DIR: ${{ runner.temp }}/otya-cli-package
+        run: |
+          sh -n scripts/install-engine-linux.sh scripts/package-engine-linux.sh
+          sh scripts/package-engine-linux.sh
+          cd "${{ runner.temp }}/otya-cli-package"
+          sha256sum -c ./*.sha256
+          mkdir extracted
+          tar -xzf ./*.tar.gz -C extracted
+          OTYA_INSTALL_DIR="${{ runner.temp }}/otya-user-bin" sh extracted/install.sh
+          "${{ runner.temp }}/otya-user-bin/otya" version
+
   minimum-supported-rust:
     name: Minimum Rust version
     runs-on: ubuntu-latest
