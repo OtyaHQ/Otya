@@ -1,0 +1,44 @@
+schema_version = 1
+
+[application]
+id = "opoint"
+version = "0.1.0"
+
+[deployment]
+profile = "customer_owned_standalone"
+environment = "development"
+
+[[resources]]
+kind = "worker"
+name = "opoint-api"
+entrypoint = "worker/index.mjs"
+
+[[resources]]
+kind = "d1"
+name = "opoint-db"
+binding = "DB"
+migrations_dir = "migrations"
+
+[[resources]]
+kind = "r2"
+name = "opoint-files"
+binding = "FILES"
+
+[[resources]]
+kind = "kv"
+name = "opoint-config"
+binding = "CONFIG"
+
+[[resources]]
+kind = "queue"
+name = "opoint-events"
+binding = "EVENTS"
+
+# References only. Secret values must be entered through the protected installer flow.
+[[secrets]]
+name = "EGO_SMS_API_KEY"
+required = false
+
+[[secrets]]
+name = "PAYMENT_PROVIDER_API_KEY"
+required = false
