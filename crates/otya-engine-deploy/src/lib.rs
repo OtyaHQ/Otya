@@ -4,11 +4,11 @@ pub mod manifest;
 pub mod planner;
 
 pub use manifest::{
-    ApplicationSpec, BindingSpec, DeploymentManifest, DeploymentProfile, DeploymentSpec,
-    Environment, ManifestError, ProviderKind, ResourceKind, ResourceSpec, SecretRequirement,
-    ValidationIssue, DEPLOYMENT_SCHEMA_VERSION,
+    ApplicationSpec, BindingSpec, DEPLOYMENT_SCHEMA_VERSION, DeploymentManifest, DeploymentProfile,
+    DeploymentSpec, Environment, ManifestError, ProviderKind, ResourceKind, ResourceSpec,
+    SecretRequirement, ValidationIssue,
 };
 pub use planner::{
-    build_plan, DeploymentPlan, Inventory, ObservedResource, PlanAction, PlannedResource,
-    PlannerError, INVENTORY_SCHEMA_VERSION,
+    DeploymentPlan, INVENTORY_SCHEMA_VERSION, Inventory, ObservedResource, PlanAction,
+    PlannedResource, PlannerError, build_plan,
 };
