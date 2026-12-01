@@ -7,6 +7,9 @@ use std::{
 };
 
 use clap::{Parser, Subcommand, ValueEnum};
+
+#[cfg(target_os = "linux")]
+mod local_service;
 use otya_engine_cloudflare::{CloudflareApiToken, CloudflareClient, CloudflareTokenVerifier};
 use otya_engine_core::{
     DiagnosticSeverity, StorageConfig, discover_engine_paths_for, parse_config,
@@ -86,10 +89,34 @@ enum Command {
         #[command(subcommand)]
         command: CloudflareCommand,
     },
+    /// Run or inspect the current operator's local control socket.
+    Service {
+        #[command(subcommand)]
+        command: ServiceCommand,
+    },
     /// Initialize or check an operator-owned local storage backend.
     Storage {
         #[command(subcommand)]
         command: StorageCommand,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum ServiceCommand {
+    /// Run the foreground owner-only Linux Unix-domain socket service.
+    Run {
+        /// Use an independent local installation namespace.
+        #[arg(long, value_name = "NAME")]
+        instance: Option<String>,
+    },
+    /// Check whether the owner-only local control service is responding.
+    Status {
+        /// Use an independent local installation namespace.
+        #[arg(long, value_name = "NAME")]
+        instance: Option<String>,
+        /// Print machine-readable JSON.
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -394,6 +421,44 @@ fn run(cli: Cli) -> Result<(), String> {
                 );
             }
         },
+        Command::Service { command } => match command {
+            ServiceCommand::Run { instance } => {
+                #[cfg(target_os = "linux")]
+                {
+                    println!("Starting the local owner-only control service.");
+                    println!("Transport: Linux Unix-domain socket; no TCP or HTTP listener.");
+                    println!("Allowed operations: ping and version.");
+                    local_service::run(instance.as_deref())?;
+                }
+                #[cfg(not(target_os = "linux"))]
+                {
+                    let _ = instance;
+                    return Err("the local control service is currently supported on Linux only".to_owned());
+                }
+            }
+            ServiceCommand::Status { instance, json } => {
+                #[cfg(target_os = "linux")]
+                {
+                    let status = local_service::status(instance.as_deref())?;
+                    if json {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&status)
+                                .map_err(|error| format!("could not encode service status: {error}"))?
+                        );
+                    } else {
+                        println!("Otya Engine local control service: {}", if status.running { "running" } else { "not running" });
+                        println!("socket: {}", status.socket.display());
+                        println!("protocol: {}", status.protocol_version);
+                    }
+                }
+                #[cfg(not(target_os = "linux"))]
+                {
+                    let _ = (instance, json);
+                    return Err("the local control service is currently supported on Linux only".to_owned());
+                }
+            }
+        },
         Command::Storage { command } => match command {
             StorageCommand::Init { config, json } => storage_action(&config, true, json)?,
             StorageCommand::Check { config, json } => storage_action(&config, false, json)?,
@@ -440,9 +505,12 @@ fn doctor_report() -> DoctorReport {
             },
             DoctorCheck {
                 name: "service",
-                status: "not_implemented",
-                detail: "The optional local service is not part of this initial CLI milestone."
-                    .to_owned(),
+                status: if cfg!(target_os = "linux") { "available" } else { "unsupported" },
+                detail: if cfg!(target_os = "linux") {
+                    "An optional owner-only local control socket is available; it is not a product workload supervisor.".to_owned()
+                } else {
+                    "The local control socket is currently implemented only on Linux.".to_owned()
+                },
             },
         ],
     }
