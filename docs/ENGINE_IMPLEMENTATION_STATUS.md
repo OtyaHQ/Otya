@@ -76,32 +76,37 @@ The CI results verify the tested Linux workspace and portable-core target compil
 The branch is an experimental foundation, not a production-ready engine. CI passing is necessary but not sufficient for production readiness. Installation, upgrade, migration, secure configuration lifecycle, backup/restore, fault-injection, security and multi-distribution platform acceptance tests remain outstanding.
 
 
-## Customer-owned deployment foundation — source added, CI pending (2026-12-01)
+## Customer-owned deployment foundation — read-only inventory added (2026-12-01)
 
-The branch `engine-only/cloudflare-control-plane-readonly` adds the first customer deployment-planning slice to the existing Rust workspace. It is separate from the earlier duplicate workspace experiment and is based on the installable Engine architecture branch.
+The branch `engine-only/cloudflare-control-plane-readonly` adds an experimental customer deployment-planning and Cloudflare inventory slice to the existing Rust workspace. It is stacked on the installable Engine architecture branch.
 
 Added crates:
 - `otya-engine-deploy`: strict experimental `otya.deployment/v1` manifest parser and local inventory planner.
-- `otya-engine-cloudflare`: isolated Cloudflare provider adapter containing a read-only API token status verifier.
+- `otya-engine-cloudflare`: isolated Cloudflare provider adapter for token verification, account discovery and read-only resource inventory.
 
-Added CLI commands:
+CLI commands:
 - `otya manifest check --file FILE`
 - `otya deploy plan --manifest FILE --inventory FILE`
 - `otya cloudflare verify-token`
+- `otya cloudflare accounts`
+- `otya cloudflare inventory --account-id ID --environment development|staging|production`
 
-The Opoint and proposed OWeb manifests are under `examples/deployments/`. They declare resource names, Worker bindings and secret names only; they do not contain account IDs, API tokens or credential values.
+The Opoint and proposed OWeb manifests are under `examples/deployments/`. They declare resource names, Worker bindings and secret references only; they do not contain account IDs, API tokens or credential values.
 
-Safety boundaries in this source slice:
-- The planner requires an explicit inventory snapshot, validates provider/account/environment fields, emits create/keep/conflict decisions and never produces delete operations.
-- The plan has `apply_enabled = false` for every plan in this release. It is a preview only, not a deployment approval.
-- The Cloudflare command prompts for a token with terminal input hidden and verifies token status only. It does not persist the token, discover account resources, check resource scopes or create/update any Cloudflare resource.
-- The provider adapter is separate from the core, which remains local and provider-neutral.
+Inventory coverage is tracked independently for Workers, D1, R2, KV, Queues and Durable Object namespaces. Custom-domain coverage is explicitly marked unsupported in this slice. A 401, 403, failed request, unsupported endpoint or missing coverage is never represented as an empty, complete resource list. The planner turns any incomplete coverage for a required resource type into a conflict rather than inferring that a resource is absent.
+
+Safety boundaries:
+- Account listing and resource inventory are read-only.
+- Token entry is hidden in the terminal; the token is not persisted by these commands.
+- Per-service minimum read permissions are recorded in inventory coverage.
+- The planner requires an explicit inventory snapshot, validates provider/account/environment, emits create/keep/conflict, and never generates delete actions.
+- Every plan has `apply_enabled = false`; no CLI apply command exists in this milestone.
+- MCP is not involved in authorization or provisioning.
 
 Validation status:
-- Source and tests have been added to the branch.
-- CI workflow now includes manifest and offline planning checks.
-- Rust formatting, Clippy, tests, workspace build and the Rust 1.85 MSRV have **not yet been verified for this new slice**.
-- No live Cloudflare token or customer account was used; no Cloudflare resources, production Otya Worker, domain, D1 database, secret or payment setting was changed.
-- The new code is experimental and is not yet merged to the installable Engine branch or main.
+- The earlier implementation revision passed stable Rust formatting, Clippy, workspace tests, CLI/storage smoke tests, example manifest and offline plan checks, release build, and the Rust 1.85 minimum-version job (Engine CI run 486).
+- The expanded read-only account/inventory slice is being checked in a subsequent CI run. Do not treat this new slice as validated until that run completes successfully.
+- No Cloudflare token was supplied to this work session and no customer Cloudflare account was contacted by the repository edits. No resource, production Worker, route, domain, D1 database, secret or payment setting was changed.
+- The code remains experimental and is not merged to the installable Engine branch or main.
 
-Not included in this milestone: Cloudflare account inventory, OAuth, secure local credential persistence, permission/scope preflight, deployment apply, secret injection, D1 migrations, signed artifacts, rollback, desktop UI, customer-local identity and OWeb application source.
+Not included: Cloudflare OAuth, secure local credential persistence, complete permission/scope preflight, secret injection, Worker deployment, resource creation or update, D1 migrations, signed artifact distribution, rollback, desktop UI, customer-local identity, or OWeb application source.
