@@ -160,10 +160,13 @@ pub struct DatabaseRequirement {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DatabaseEngine {
+    #[serde(rename = "postgresql")]
     PostgreSql,
     Sqlite,
     CloudflareD1,
+    #[serde(rename = "mysql")]
     MySql,
+    #[serde(rename = "mariadb")]
     MariaDb,
 }
 
