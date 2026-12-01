@@ -1,6 +1,6 @@
 use otya_engine_deploy::{
-    build_plan, DeploymentManifest, Environment, Inventory, PlanAction, PlannerError,
-    INVENTORY_SCHEMA_VERSION,
+    DeploymentManifest, Environment, INVENTORY_SCHEMA_VERSION, Inventory, PlanAction, PlannerError,
+    build_plan,
 };
 
 const OPOINT_MANIFEST: &str = include_str!("../../../examples/deployments/opoint.otya.toml");
@@ -17,9 +17,12 @@ fn opoint_customer_owned_manifest_is_valid_and_uses_customer_profile() {
         otya_engine_deploy::DeploymentProfile::CustomerOwnedStandalone
     );
     assert_eq!(manifest.deployment.environment, Environment::Development);
-    assert!(manifest.resources.iter().any(|resource| {
-        resource.kind == otya_engine_deploy::ResourceKind::D1Database
-    }));
+    assert!(
+        manifest
+            .resources
+            .iter()
+            .any(|resource| { resource.kind == otya_engine_deploy::ResourceKind::D1Database })
+    );
     assert!(manifest.secrets.iter().all(|secret| {
         secret.name.chars().all(|character| {
             character.is_ascii_uppercase() || character.is_ascii_digit() || character == '_'
@@ -31,9 +34,12 @@ fn opoint_customer_owned_manifest_is_valid_and_uses_customer_profile() {
 fn oweb_contract_manifest_is_valid_but_does_not_claim_app_implementation() {
     let manifest = DeploymentManifest::from_toml(OWEB_MANIFEST).expect("OWeb manifest");
     assert_eq!(manifest.application.id, "oweb");
-    assert!(manifest.resources.iter().any(|resource| {
-        resource.kind == otya_engine_deploy::ResourceKind::R2Bucket
-    }));
+    assert!(
+        manifest
+            .resources
+            .iter()
+            .any(|resource| { resource.kind == otya_engine_deploy::ResourceKind::R2Bucket })
+    );
 }
 
 #[test]
