@@ -36,7 +36,7 @@ The engine is the installable platform foundation. Its responsibilities are:
 - Starting, supervising and stopping Otya services.
 - Loading and running Otya packages.
 - Enforcing declared application capabilities and resource budgets.
-- Providing stable filesystem, network, clock, process and device interfaces.
+- Providing stable, documented filesystem, network, clock, process and device interfaces.
 - Managing package installation, verification, update and rollback.
 - Recording useful, privacy-conscious diagnostics.
 - Exposing versioned local system APIs.
@@ -177,3 +177,26 @@ A component is not considered ready because its source code exists. Each release
 - Recovery documentation and a tested recovery procedure.
 
 The release status must distinguish design-complete, implemented, CI-tested, manually verified and production-deployed.
+
+
+## 12. Customer-owned application deployment
+
+Otya Engine also provides a local infrastructure control plane for deploying Opoint and OWeb into customer-owned infrastructure. Cloudflare is the first provider, but application code must depend on provider-neutral Otya interfaces rather than directly on Cloudflare APIs.
+
+The customer deployment model has three separate planes:
+
+1. **Local control plane:** Otya Engine, desktop application and CLI. It authenticates to the customer's infrastructure account, inspects resources, produces plans, applies approved changes, deploys signed artifacts, performs migrations and reconciles infrastructure.
+2. **Customer application plane:** Opoint and OWeb Workers, databases, object storage, queues and web dashboards deployed into the customer's account. This plane owns customer business data and continues operating without the desktop app running.
+3. **Optional Otya service plane:** signed release metadata, artifact distribution, documentation, optional Otya ID federation and Otya-managed platform communications. It is not the customer application runtime and must not be required for core business operations.
+
+The customer receives both a local desktop interface and a CLI. They use the same versioned engine operations; the desktop application must not fork or duplicate provisioning logic.
+
+The customer-hosted web dashboard is the application management surface. It manages business configuration through authenticated server-side APIs but does not hold Cloudflare account API credentials. Account-level infrastructure changes are performed by the local control plane or a separately approved customer-controlled agent.
+
+Customer-local identity is the default for this deployment profile. Otya ID may be connected as optional OIDC federation. A federated login proves identity only; customer-local organization membership and roles remain authoritative. Existing OID-dependent installations require a tested compatibility/migration path.
+
+The default Opoint/OWeb installation must not require a customer GitHub account or Firebase project. Payment, mobile-money, banking and transactional SMS provider accounts remain customer-owned and use customer-supplied credentials. Otya-managed platform communications are separate optional services.
+
+Provisioning is manifest-driven, deterministic, idempotent, reviewable and auditable. MCP may help an operator discover or invoke approved operations, but it is not the source of truth and cannot bypass typed validation, approval gates or audit logging.
+
+See [Customer-Owned Cloudflare Deployment](architecture/CUSTOMER_OWNED_CLOUDFLARE_DEPLOYMENT.md), [Customer Management and Identity](architecture/CUSTOMER_MANAGEMENT_AND_IDENTITY.md) and [ADR 0002](decisions/0002-customer-owned-control-plane.md) for the detailed contracts.
