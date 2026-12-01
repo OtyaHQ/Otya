@@ -1,0 +1,14 @@
+[package]
+name = "otya-engine-deploy"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Otya Engine deployment manifests and non-destructive planning"
+
+[dependencies]
+semver = "1.0"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+toml.workspace = true
