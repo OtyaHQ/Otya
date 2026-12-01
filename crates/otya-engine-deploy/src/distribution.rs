@@ -353,7 +353,6 @@ impl DistributionManifest {
             for (field, value) in [
                 ("host", target.host.as_str()),
                 ("runtime", target.runtime.as_str()),
-                ("architecture", target.architecture.as_str()),
             ] {
                 if !is_slug(value, 63) {
                     issues.push(issue(
@@ -361,6 +360,12 @@ impl DistributionManifest {
                         "must be a lowercase target identifier",
                     ));
                 }
+            }
+            if !is_architecture(&target.architecture) {
+                issues.push(issue(
+                    format!("{path}.architecture"),
+                    "must be a supported lowercase CPU/ABI identifier",
+                ));
             }
             if !target_keys.insert((
                 target.host.as_str(),
@@ -604,6 +609,16 @@ fn is_slug(value: &str, max_len: usize) -> bool {
 
 fn valid_display_name(value: &str) -> bool {
     !value.trim().is_empty() && value.len() <= 120 && !value.chars().any(char::is_control)
+}
+
+fn is_architecture(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 63
+        && value.as_bytes()[0].is_ascii_lowercase()
+        && value.as_bytes()[value.len() - 1].is_ascii_alphanumeric()
+        && value.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_' || byte == b'-'
+        })
 }
 
 fn valid_package_filename(value: &str) -> bool {
