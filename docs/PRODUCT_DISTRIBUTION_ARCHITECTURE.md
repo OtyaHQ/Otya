@@ -160,7 +160,7 @@ The current Engine repository contains an experimental Rust core, CLI, SQLite ad
 These checks do not establish production readiness. The following remain incomplete or unverified:
 - universal distribution manifest parser and package installer;
 - Opoint distribution packaging and end-to-end install;
-- completed OWeb source/package and its Opoint API integration;
+- the initial OWeb static browser-workspace shell exists, but its authenticated Opoint API/session integration and complete workspace are not implemented;
 - generic customer database adapter contract and PostgreSQL production adapter;
 - production-safe migration preview/approval/backup/restore workflow;
 - native Opoint desktop application and its installer;
