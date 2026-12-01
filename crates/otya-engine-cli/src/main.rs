@@ -6,12 +6,12 @@ use std::{
     process::ExitCode,
 };
 
-use clap::{Parser, Subcommand};
-use otya_engine_cloudflare::{CloudflareApiToken, CloudflareTokenVerifier};
+use clap::{Parser, Subcommand, ValueEnum};
+use otya_engine_cloudflare::{CloudflareApiToken, CloudflareClient, CloudflareTokenVerifier};
 use otya_engine_core::{
     DiagnosticSeverity, StorageConfig, discover_engine_paths_for, parse_config,
 };
-use otya_engine_deploy::{DeploymentManifest, Inventory, build_plan};
+use otya_engine_deploy::{DeploymentManifest, Environment, Inventory, build_plan};
 
 #[cfg(target_os = "linux")]
 use otya_engine_core::{DEFAULT_CONFIG_FILE_NAME, starter_config_toml};
@@ -131,6 +131,34 @@ enum DeployCommand {
 enum CloudflareCommand {
     /// Verify an API token using a hidden prompt. The token is never saved.
     VerifyToken,
+    /// List Cloudflare accounts visible to the supplied token (read-only).
+    Accounts,
+    /// Print read-only resource inventory and per-service permission coverage.
+    Inventory {
+        /// Explicit customer Cloudflare account ID.
+        #[arg(long, value_name = "ACCOUNT_ID")]
+        account_id: String,
+        /// Target application environment.
+        #[arg(long, value_enum, default_value_t = CliEnvironment::Development)]
+        environment: CliEnvironment,
+    },
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum CliEnvironment {
+    Development,
+    Staging,
+    Production,
+}
+
+impl From<CliEnvironment> for Environment {
+    fn from(value: CliEnvironment) -> Self {
+        match value {
+            CliEnvironment::Development => Self::Development,
+            CliEnvironment::Staging => Self::Staging,
+            CliEnvironment::Production => Self::Production,
+        }
+    }
 }
 
 #[derive(Debug, Subcommand)]
@@ -152,6 +180,22 @@ enum ConfigCommand {
         #[arg(long)]
         json: bool,
     },
+}
+
+
+fn prompt_cloudflare_token() -> Result<String, String> {
+    rpassword::prompt_password("Cloudflare API token (input hidden; not saved): ")
+        .map_err(|error| format!("could not read token from terminal: {error}"))
+}
+
+fn connect_cloudflare() -> Result<CloudflareClient, String> {
+    let token = CloudflareApiToken::new(prompt_cloudflare_token()?)
+        .map_err(|error| error.to_string())?;
+    let client = CloudflareClient::new(token).map_err(|error| error.to_string())?;
+    client
+        .verify_token()
+        .map_err(|error| error.to_string())?;
+    Ok(client)
 }
 
 fn main() -> ExitCode {
@@ -253,9 +297,7 @@ fn run(cli: Cli) -> Result<(), String> {
         },
         Command::Cloudflare { command } => match command {
             CloudflareCommand::VerifyToken => {
-                let input =
-                    rpassword::prompt_password("Cloudflare API token (input hidden; not saved): ")
-                        .map_err(|error| format!("could not read token from terminal: {error}"))?;
+                let input = prompt_cloudflare_token()?;
                 let token = CloudflareApiToken::new(input).map_err(|error| error.to_string())?;
                 let verifier = CloudflareTokenVerifier::new().map_err(|error| error.to_string())?;
                 let result = verifier.verify(&token).map_err(|error| error.to_string())?;
@@ -267,6 +309,50 @@ fn run(cli: Cli) -> Result<(), String> {
                 }
                 println!(
                     "This check verifies token status only. Account and resource permissions are not yet checked."
+                );
+            }
+            CloudflareCommand::Accounts => {
+                let client = connect_cloudflare()?;
+                let accounts = client.list_accounts().map_err(|error| error.to_string())?;
+                if accounts.is_empty() {
+                    println!("No Cloudflare accounts were returned for this token.");
+                } else {
+                    println!("Cloudflare accounts visible to this token:");
+                    for account in accounts {
+                        println!("{}  {}", account.id, account.name);
+                    }
+                }
+                println!("Read-only account discovery; no Cloudflare resources were changed.");
+            }
+            CloudflareCommand::Inventory {
+                account_id,
+                environment,
+            } => {
+                let client = connect_cloudflare()?;
+                let inventory = client
+                    .inventory(&account_id, environment.into())
+                    .map_err(|error| error.to_string())?;
+
+                for coverage in &inventory.coverage {
+                    eprintln!(
+                        "{:?}: {:?}{}",
+                        coverage.kind,
+                        coverage.status,
+                        coverage
+                            .required_permission
+                            .as_ref()
+                            .map(|permission| format!(" (minimum read permission: {permission})"))
+                            .unwrap_or_default()
+                    );
+                }
+
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&inventory)
+                        .map_err(|error| format!("could not encode inventory: {error}"))?
+                );
+                eprintln!(
+                    "Read-only inventory only. Missing/unsupported coverage blocks creation plans; no resource was changed."
                 );
             }
         },
