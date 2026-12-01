@@ -45,11 +45,12 @@ pub enum Environment {
     Production,
 }
 
-/// Secret references contain names only. Secret values must never appear in a manifest.
+/// Secret references contain names and target Workers only. Values never belong in manifests.
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct SecretReference {
     pub name: String,
+    pub worker: String,
     #[serde(default)]
     pub required: bool,
 }
@@ -64,19 +65,23 @@ pub enum ResourceSpec {
     D1 {
         name: String,
         binding: String,
+        worker: String,
         migrations_dir: String,
     },
     R2 {
         name: String,
         binding: String,
+        worker: String,
     },
     Kv {
         name: String,
         binding: String,
+        worker: String,
     },
     Queue {
         name: String,
         binding: String,
+        worker: String,
     },
 }
 
@@ -110,6 +115,16 @@ impl ResourceSpec {
             | Self::Queue { binding, .. } => Some(binding),
         }
     }
+
+    pub fn target_worker(&self) -> Option<&str> {
+        match self {
+            Self::Worker { .. } => None,
+            Self::D1 { worker, .. }
+            | Self::R2 { worker, .. }
+            | Self::Kv { worker, .. }
+            | Self::Queue { worker, .. } => Some(worker),
+        }
+    }
 }
 
 #[derive(Debug, Error)]
@@ -132,10 +147,16 @@ pub enum ManifestError {
     DuplicateBinding(String),
     #[error("binding '{0}' is not a valid uppercase environment-variable name")]
     InvalidBinding(String),
-    #[error("resource path '{0}' must be a non-empty relative path without parent-directory segments")]
+    #[error("resource path '{0}' must be a non-empty relative path without traversal segments")]
     InvalidResourcePath(String),
-    #[error("secret reference '{0}' must be a unique uppercase environment-variable name")]
-    InvalidSecretName(String),
+    #[error("resource '{kind}/{name}' references unknown Worker '{worker}'")]
+    UnknownWorkerReference {
+        kind: &'static str,
+        name: String,
+        worker: String,
+    },
+    #[error("secret reference '{name}' has an invalid name or unknown Worker '{worker}'")]
+    InvalidSecretReference { name: String, worker: String },
 }
 
 impl DeploymentManifest {
@@ -158,13 +179,18 @@ impl DeploymentManifest {
             return Err(ManifestError::EmptyApplicationVersion);
         }
 
-        if !self
-            .resources
-            .iter()
-            .any(|resource| matches!(resource, ResourceSpec::Worker { .. }))
-        {
+        if !self.resources.iter().any(|resource| matches!(resource, ResourceSpec::Worker { .. })) {
             return Err(ManifestError::MissingWorker);
         }
+
+        let worker_names: HashSet<&str> = self
+            .resources
+            .iter()
+            .filter_map(|resource| match resource {
+                ResourceSpec::Worker { name, .. } => Some(name.as_str()),
+                _ => None,
+            })
+            .collect();
 
         let mut resource_keys = HashSet::new();
         let mut bindings = HashSet::new();
@@ -204,12 +230,28 @@ impl DeploymentManifest {
                     }
                 }
             }
+
+            if let Some(worker) = resource.target_worker() {
+                if !worker_names.contains(worker) {
+                    return Err(ManifestError::UnknownWorkerReference {
+                        kind: resource.kind(),
+                        name: name.to_owned(),
+                        worker: worker.to_owned(),
+                    });
+                }
+            }
         }
 
         let mut secret_names = HashSet::new();
         for secret in &self.secrets {
-            if !is_env_identifier(&secret.name) || !secret_names.insert(secret.name.as_str()) {
-                return Err(ManifestError::InvalidSecretName(secret.name.clone()));
+            if !is_env_identifier(&secret.name)
+                || !secret_names.insert(secret.name.as_str())
+                || !worker_names.contains(secret.worker.as_str())
+            {
+                return Err(ManifestError::InvalidSecretReference {
+                    name: secret.name.clone(),
+                    worker: secret.worker.clone(),
+                });
             }
         }
 
@@ -244,6 +286,8 @@ fn validate_binding(value: &str) -> Result<(), ManifestError> {
 fn validate_relative_path(value: &str) -> Result<(), ManifestError> {
     let path = Path::new(value);
     let invalid = value.trim().is_empty()
+        || value.contains('\\')
+        || value.contains(':')
         || path.is_absolute()
         || path.components().any(|component| {
             matches!(
@@ -283,15 +327,18 @@ entrypoint = "worker/index.mjs"
 kind = "d1"
 name = "opoint-db"
 binding = "DB"
+worker = "opoint-api"
 migrations_dir = "migrations"
 
 [[resources]]
 kind = "r2"
 name = "opoint-files"
 binding = "FILES"
+worker = "opoint-api"
 
 [[secrets]]
 name = "EGO_SMS_API_KEY"
+worker = "opoint-api"
 required = false
 "#;
 
@@ -312,10 +359,7 @@ required = false
 
     #[test]
     fn rejects_duplicate_bindings() {
-        let contents = VALID_MANIFEST.replace(
-            "binding = \"FILES\"",
-            "binding = \"DB\"",
-        );
+        let contents = VALID_MANIFEST.replace("binding = \"FILES\"", "binding = \"DB\"");
         let error = DeploymentManifest::parse(&contents).expect_err("duplicate binding");
         assert!(matches!(error, ManifestError::DuplicateBinding(_)));
     }
@@ -325,6 +369,16 @@ required = false
         let contents = VALID_MANIFEST.replace("worker/index.mjs", "../worker/index.mjs");
         let error = DeploymentManifest::parse(&contents).expect_err("unsafe path");
         assert!(matches!(error, ManifestError::InvalidResourcePath(_)));
+    }
+
+    #[test]
+    fn rejects_unknown_worker_bindings() {
+        let contents = VALID_MANIFEST.replace(
+            "worker = \"opoint-api\"",
+            "worker = \"missing-worker\"",
+        );
+        let error = DeploymentManifest::parse(&contents).expect_err("unknown Worker");
+        assert!(matches!(error, ManifestError::UnknownWorkerReference { .. }));
     }
 
     #[test]
