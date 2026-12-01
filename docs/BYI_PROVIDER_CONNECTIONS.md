@@ -253,15 +253,44 @@ Do not paste live provider credentials into the repository, public issue, logs o
 
 ## 12. Initial customer deployment code (2026-12-01)
 
-The Engine workspace now has a source-only implementation slice on branch `engine-only/cloudflare-control-plane-readonly`:
+The Engine workspace now contains an experimental, source-only customer deployment slice on branch `engine-only/cloudflare-control-plane-readonly`:
 
-- `otya-engine-deploy` parses the experimental `otya.deployment/v1` TOML format and creates a local plan from a supplied inventory snapshot.
-- `otya-engine-cloudflare` contains a read-only Cloudflare API token status verifier using the documented token verification API.
-- The existing `otya` CLI has manifest-check, offline deploy-plan and hidden-input token-verification commands.
-- Opoint and proposed OWeb resource-contract examples are under `examples/deployments/`.
+- `otya-engine-deploy` parses the experimental `otya.deployment/v1` TOML format and creates a local plan from an explicit inventory snapshot.
+- `otya-engine-cloudflare` verifies Cloudflare token status and performs read-only account/resource inventory.
+- The existing `otya` CLI exposes manifest validation, offline planning, token verification, account listing and inventory export.
 
-The plan requires a manifest and a distinct inventory snapshot for the same provider account and environment. It classifies declared resources as create, keep or conflict. It never generates deletion operations. The current plan always sets `apply_enabled = false`, even if no conflicts are detected. A local snapshot is not proof of live state.
+Commands:
 
-The Cloudflare token command confirms only whether Cloudflare reports the token as active. Token status is not proof of account identity, account resource permissions or sufficient API scopes. The token is not saved by this command. No live token was used during the source change.
+~~~sh
+otya manifest check --file examples/deployments/opoint.otya.toml
+otya deploy plan --manifest examples/deployments/opoint.otya.toml --inventory examples/deployments/opoint-inventory.example.json
+otya cloudflare verify-token
+otya cloudflare accounts
+otya cloudflare inventory --account-id YOUR_ACCOUNT_ID --environment development
+~~~
 
-This code slice is not yet validated by CI and has not been merged. It is not an installer or deployment tool. Do not use it to change a customer account. The next gates are Rust CI, account identity/resource inventory, minimum-scope preflight, protected credential persistence, and only then a reviewed one-resource apply operation in a disposable test account.
+The Cloudflare commands prompt for the token through hidden terminal input. The current commands do not persist the token. Account listing and resource inventory are read-only. Inventory JSON is printed to standard output; coverage status is printed to standard error.
+
+The initial live resource inventory covers:
+- Workers scripts — minimum read permission: Workers Scripts Read.
+- D1 databases — D1 Read.
+- R2 buckets — Workers R2 Storage Read.
+- KV namespaces — Workers KV Storage Read.
+- Queues — Queues Read.
+- Durable Object namespaces — Workers Scripts Read.
+- Custom domains — explicitly unsupported until zone/domain/route inventory and permission handling are implemented.
+
+Cloudflare returns separate permissions for its different products. The connector reports coverage for each resource family. A 401, 403, failed request or unsupported resource family is not represented as a complete empty list. The deployment planner treats missing or incomplete coverage as a conflict and refuses to infer that the resource is absent.
+
+The plan still classifies declared resources as create, keep or conflict. It never generates delete actions. The current plan always sets `apply_enabled = false`, even if no conflicts are detected. An inventory is a snapshot and can become stale; it is not a lock on the account.
+
+The Cloudflare token check proves only that Cloudflare reports the token as active. It does not prove account membership, access to each product resource or permission sufficiency. The account/resource commands provide the next read-only permission feedback, but no token was supplied or live account queried during this source change.
+
+The expanded read-only inventory code is in CI review. It is not an installer or deployment tool. Do not use it to mutate a customer account. The next gates are:
+1. Complete stable and MSRV CI for the inventory expansion.
+2. Add permission/scope preflight and an explicit selected-account confirmation UX.
+3. Add protected local credential persistence/OAuth and revocation.
+4. Generate plans only from freshly fetched live inventory and show the permission coverage.
+5. Only after review, implement one resource mutation in a disposable test account with idempotency, approval, audit and recovery.
+
+No provisioning, Worker deployment, secret injection, database migration, delete, backup or rollback operation is present in this milestone.
