@@ -2,12 +2,12 @@ schema_version = "otya.distribution/v1"
 
 [distribution]
 id = "opoint"
-name = "Opoint Business"
+name = "Opoint Platform"
 version = "0.1.0"
 kind = "application"
 engine_api = ">=0.1.0, <0.2.0"
 release_channel = "beta"
-capabilities = ["business.retail", "business.inventory", "database.transactions", "payments.webhooks", "security.audit"]
+capabilities = ["business.retail", "business.inventory", "database.transactions", "payments.webhooks", "security.audit", "web.public_content", "web.authenticated_workspace"]
 
 [distribution.artifact]
 file = "opoint-0.1.0.otya"
@@ -23,12 +23,6 @@ sbom = "provenance/opoint.spdx.json"
 attestation = "provenance/opoint.intoto.jsonl"
 
 [[distribution.targets]]
-host = "cloudflare-workers"
-runtime = "wasm"
-architecture = "wasm32"
-status = "experimental"
-
-[[distribution.targets]]
 host = "linux"
 runtime = "native"
 architecture = "x86_64"
@@ -40,9 +34,33 @@ runtime = "native"
 architecture = "aarch64"
 status = "planned"
 
+[[distribution.targets]]
+host = "android"
+runtime = "native"
+architecture = "aarch64"
+status = "planned"
+
+[[distribution.targets]]
+host = "web"
+runtime = "browser"
+architecture = "portable"
+status = "experimental"
+
+[[distribution.targets]]
+host = "cloudflare-workers"
+runtime = "wasm"
+architecture = "wasm32"
+status = "experimental"
+
 [[distribution.components]]
 id = "opoint-api"
 kind = "api"
+version = "0.1.0"
+required = true
+
+[[distribution.components]]
+id = "opoint-business-modules"
+kind = "module"
 version = "0.1.0"
 required = true
 
@@ -53,14 +71,38 @@ version = "0.1.0"
 required = true
 
 [[distribution.components]]
-id = "opoint-business-modules"
-kind = "module"
+id = "oweb-opoint-web-client"
+kind = "web"
 version = "0.1.0"
 required = true
+
+[[distribution.components]]
+id = "oweb-otya-public-site"
+kind = "web"
+version = "0.1.0"
+required = true
+
+[[distribution.components]]
+id = "oweb-operator-console"
+kind = "web"
+version = "0.1.0"
+required = false
+
+[[distribution.components]]
+id = "oweb-developer-portal"
+kind = "web"
+version = "0.1.0"
+required = false
 
 [[distribution.databases]]
 engine = "postgresql"
 version = ">=15.0.0, <18.0.0"
+purpose = "primary"
+alternative = true
+
+[[distribution.databases]]
+engine = "sqlite"
+version = ">=3.35.0"
 purpose = "primary"
 alternative = true
 
@@ -88,6 +130,11 @@ required = true
 [[distribution.configuration]]
 key = "opoint.default_currency"
 value_type = "string"
+required = true
+
+[[distribution.configuration]]
+key = "opoint.offline_mode"
+value_type = "boolean"
 required = true
 
 [[distribution.secrets]]
