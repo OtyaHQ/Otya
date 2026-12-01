@@ -46,6 +46,7 @@ fn oweb_is_a_companion_distribution_that_depends_on_opoint_api() {
         "opoint"
     );
     assert_eq!(manifest.distribution.dependencies[0].api, ">=0.1.0, <0.2.0");
+    assert!(!manifest.distribution.dependencies[0].required);
 }
 
 #[test]
