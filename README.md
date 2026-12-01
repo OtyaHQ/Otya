@@ -26,6 +26,12 @@ The engine does not silently create a central Otya service or send customer data
 
 **One installation can manage many projects.** An individual developer or company can install Otya once, create workspaces, register multiple applications and deployment components, and explicitly grant selected projects access to shared capabilities. The operator gets one local management plane for inventory, configuration, secrets grants, deployments, health, backups and audit, while each application keeps its own source, data authority, authorization, runtime and release lifecycle. This is local/operator-controlled management, not a global Otya-hosted service or a cross-customer tenant pool. See [Multi-project operator architecture](docs/MULTI_PROJECT_OPERATOR_ARCHITECTURE.md).
 
+## Opoint, OWeb and the Engine
+
+Opoint is one business platform with two primary clients: the Opoint Android application and OWeb in the browser. OWeb also carries the official Otya public website, developer portal and authenticated owner/operator console. Those areas use distinct authorization boundaries; Android and the OWeb customer interface use the same Opoint API and business data. The Otya owner's Cloudflare deployment is an owner-operated instance, not a hosting dependency imposed on customers. See [product boundaries and offline operation](docs/PRODUCT_BOUNDARIES_AND_OFFLINE.md).
+
+Otya Engine is headless. GitHub Releases are its software distribution channel; OWeb is the discovery and management portal for the Otya-operated installation. Customers can run supported Engine/Opoint packages locally or on infrastructure they own. Offline retail is a target profile, not yet a released one-click installer. See [installation and product catalogue](docs/INSTALLATION_AND_PRODUCT_CATALOGUE.md).
+
 ## Applications and websites built on Otya
 
 Otya is the foundation developers build on, not one monolithic application. The experimental `otya-engine-sdk` introduces application manifests, API routes, host-supplied authentication context and capability checks. The example catalog application and its responsive website demonstrate how a separate frontend calls an Otya-powered API. The example is stateless demonstration data, not a production commerce system. See [Applications on Otya](docs/APPLICATIONS_ON_OTYA.md), [example catalog app](examples/catalog-app/README.md) and [Cloudflare Worker host adapter](platforms/cloudflare-worker/README.md).
