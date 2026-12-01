@@ -2,6 +2,25 @@
 
 **Status date:** 2026-12-01
 
+## Headless distribution and offline-retail clarification (PR #20)
+
+The clarified product model and packaging work is in draft PR #20, stacked on PR #18.
+
+- Opoint is one business system with Android and OWeb browser clients sharing the Opoint API and authorization.
+- OWeb is the shared web codebase for the Otya public portal/developer/operator entry and the Opoint customer browser workspace. It has separate `otya_portal` and `opoint_workspace` profiles.
+- The Engine is headless and is not hosted as an Otya SaaS. GitHub Releases are the intended binary distribution channel; OWeb is the public information/download entry point.
+- Added a per-user Linux x86_64 CLI package builder, install script and tag-triggered GitHub prerelease workflow. The package installs only the CLI, not a local Engine service or Opoint application server.
+- Engine CI run [46666715960](https://github.com/OtyaHQ/Otya/actions/runs/46666715960) passed stable format, Clippy, workspace tests, CLI smoke checks, distribution manifest validation, release compilation, package creation/checksum/extraction/per-user installation.
+- Engine portability run [46666716158](https://github.com/OtyaHQ/Otya/actions/runs/46666716158) passed Android arm64/armv7/x86_64 portable-core checks, WebAssembly core and the headless Cloudflare Worker package/profile build.
+- The Linux preview package is unsigned. Its checksum is not a cryptographic publisher signature. Do not use it for production data or infrastructure.
+- Offline Opoint local server, local identity, PostgreSQL adapter, financial schema integration, Android/OWeb offline synchronization, backup/restore and local recovery remain unimplemented.
+
+The current Engine SQLite adapter is a bounded key/value store for Engine-owned state; it is not the Opoint business/financial database. The portable Android/WebAssembly build checks prove only core compilation, not Android APK, Opoint app, website or full offline runtime readiness.
+
+See:
+- [Unified Opoint, OWeb and Otya architecture](UNIFIED_OPOINT_OWEB_ARCHITECTURE.md)
+- [Headless packaging and offline retail](HEADLESS_ENGINE_PACKAGING_AND_OFFLINE_RETAIL.md)
+
 ## Implemented in the engine-only branch
 
 - Repository scope set to Otya Engine only; old language/compiler scope removed from the active branch.
