@@ -10,6 +10,8 @@ use clap::{Parser, Subcommand};
 use otya_engine_core::{
     DiagnosticSeverity, StorageConfig, discover_engine_paths_for, parse_config,
 };
+use otya_engine_cloudflare::{CloudflareApiToken, CloudflareTokenVerifier};
+use otya_engine_deploy::{DeploymentManifest, Inventory, build_plan};
 
 #[cfg(target_os = "linux")]
 use otya_engine_core::{DEFAULT_CONFIG_FILE_NAME, starter_config_toml};
@@ -62,6 +64,21 @@ enum Command {
         #[command(subcommand)]
         command: ConfigCommand,
     },
+    /// Validate a customer-owned application deployment manifest.
+    Manifest {
+        #[command(subcommand)]
+        command: ManifestCommand,
+    },
+    /// Preview resource changes against an explicit inventory snapshot.
+    Deploy {
+        #[command(subcommand)]
+        command: DeployCommand,
+    },
+    /// Read-only connection checks for supported infrastructure providers.
+    Cloudflare {
+        #[command(subcommand)]
+        command: CloudflareCommand,
+    },
     /// Initialize or check an operator-owned local storage backend.
     Storage {
         #[command(subcommand)]
@@ -85,6 +102,36 @@ enum StorageCommand {
         #[arg(long)]
         json: bool,
     },
+}
+
+
+#[derive(Debug, Subcommand)]
+enum ManifestCommand {
+    /// Parse and validate a deployment manifest.
+    Check {
+        /// Path to the application deployment manifest.
+        #[arg(long, value_name = "FILE")]
+        file: PathBuf,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum DeployCommand {
+    /// Compare declared resources with an explicit inventory snapshot. This never mutates infrastructure.
+    Plan {
+        /// Application deployment manifest.
+        #[arg(long, value_name = "FILE")]
+        manifest: PathBuf,
+        /// Inventory JSON captured for the same Cloudflare account and environment.
+        #[arg(long, value_name = "FILE")]
+        inventory: PathBuf,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum CloudflareCommand {
+    /// Verify an API token using a hidden prompt. The token is never saved.
+    VerifyToken,
 }
 
 #[derive(Debug, Subcommand)]
@@ -156,6 +203,67 @@ fn run(cli: Cli) -> Result<(), String> {
         Command::Config { command } => match command {
             ConfigCommand::Init { instance, json } => init_config(instance.as_deref(), json)?,
             ConfigCommand::Validate { file, json } => validate_config(&file, json)?,
+        },
+        Command::Manifest { command } => match command {
+            ManifestCommand::Check { file } => {
+                let content = fs::read_to_string(&file)
+                    .map_err(|error| format!("cannot read {}: {error}", file.display()))?;
+                let manifest = DeploymentManifest::from_toml(&content)
+                    .map_err(|error| format!("{}: {error}", file.display()))?;
+                println!(
+                    "Manifest valid: {} {} ({}) — {} resources, {} secret references",
+                    manifest.application.name,
+                    manifest.application.version,
+                    manifest.application.id,
+                    manifest.resources.len(),
+                    manifest.secrets.len()
+                );
+            }
+        },
+        Command::Deploy { command } => match command {
+            DeployCommand::Plan { manifest, inventory } => {
+                let manifest_content = fs::read_to_string(&manifest)
+                    .map_err(|error| format!("cannot read {}: {error}", manifest.display()))?;
+                let manifest_value = DeploymentManifest::from_toml(&manifest_content)
+                    .map_err(|error| format!("{}: {error}", manifest.display()))?;
+                let inventory_content = fs::read_to_string(&inventory)
+                    .map_err(|error| format!("cannot read {}: {error}", inventory.display()))?;
+                let inventory_value: Inventory = serde_json::from_str(&inventory_content)
+                    .map_err(|error| format!("{}: invalid inventory JSON: {error}", inventory.display()))?;
+                let plan = build_plan(&manifest_value, &inventory_value)
+                    .map_err(|error| error.to_string())?;
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&plan)
+                        .map_err(|error| format!("could not encode deployment plan: {error}"))?
+                );
+                if !plan.safe_to_apply {
+                    eprintln!("plan contains resource conflicts; it must not be applied");
+                } else if plan.approval_required {
+                    eprintln!("customer approval is required before any future apply operation");
+                }
+            }
+        },
+        Command::Cloudflare { command } => match command {
+            CloudflareCommand::VerifyToken => {
+                let input = rpassword::prompt_password(
+                    "Cloudflare API token (input hidden; not saved): "
+                )
+                .map_err(|error| format!("could not read token from terminal: {error}"))?;
+                let token = CloudflareApiToken::new(input)
+                    .map_err(|error| error.to_string())?;
+                let verifier = CloudflareTokenVerifier::new()
+                    .map_err(|error| error.to_string())?;
+                let result = verifier.verify(&token)
+                    .map_err(|error| error.to_string())?;
+
+                println!("Cloudflare API token is active.");
+                println!("Token identifier: {}", result.id);
+                if let Some(expires_on) = result.expires_on {
+                    println!("Expires on: {expires_on}");
+                }
+                println!("This check verifies token status only. Account and resource permissions are not yet checked.");
+            }
         },
         Command::Storage { command } => match command {
             StorageCommand::Init { config, json } => storage_action(&config, true, json)?,
