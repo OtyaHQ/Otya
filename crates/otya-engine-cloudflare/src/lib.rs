@@ -104,6 +104,8 @@ pub enum CloudflareError {
     InvalidResponse(#[source] serde_json::Error),
     #[error("Cloudflare rejected the request (HTTP {status}, error codes: {codes:?})")]
     Rejected { status: u16, codes: Vec<i64> },
+    #[error("Cloudflare denied account discovery; check account visibility and the User Memberships Read and Account Settings Read permissions (error codes: {codes:?})")]
+    AccountDiscoveryDenied { codes: Vec<i64> },
     #[error("Cloudflare did not return the expected result field")]
     MissingResult,
     #[error("Cloudflare token is {0}; only an active token can be used")]
@@ -243,7 +245,12 @@ impl CloudflareClient {
 
     /// List accounts visible to the token. This is a read-only API operation.
     pub fn list_accounts(&self) -> Result<Vec<CloudflareAccount>, CloudflareError> {
-        self.list_numbered_pages("/accounts", "accounts", 50)
+        match self.list_numbered_pages("/accounts", "accounts", 50) {
+            Err(CloudflareError::Rejected { status: 403, codes }) => {
+                Err(CloudflareError::AccountDiscoveryDenied { codes })
+            }
+            result => result,
+        }
     }
 
     /// Build a read-only inventory. Each resource family is checked independently.
@@ -738,6 +745,16 @@ mod tests {
     fn invalid_account_ids_are_rejected_before_network_use() {
         assert!(validate_account_id("not-an-account").is_err());
         assert!(validate_account_id("00000000000000000000000000000000").is_ok());
+    }
+
+    #[test]
+    fn account_discovery_permission_error_has_a_specific_hint() {
+        let error = CloudflareError::AccountDiscoveryDenied {
+            codes: vec![10000],
+        };
+        let message = error.to_string();
+        assert!(message.contains("User Memberships Read"));
+        assert!(message.contains("Account Settings Read"));
     }
 
     #[test]
