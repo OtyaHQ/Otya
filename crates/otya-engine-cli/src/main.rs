@@ -7,10 +7,10 @@ use std::{
 };
 
 use clap::{Parser, Subcommand};
+use otya_engine_cloudflare::{CloudflareApiToken, CloudflareTokenVerifier};
 use otya_engine_core::{
     DiagnosticSeverity, StorageConfig, discover_engine_paths_for, parse_config,
 };
-use otya_engine_cloudflare::{CloudflareApiToken, CloudflareTokenVerifier};
 use otya_engine_deploy::{DeploymentManifest, Inventory, build_plan};
 
 #[cfg(target_os = "linux")]
@@ -103,7 +103,6 @@ enum StorageCommand {
         json: bool,
     },
 }
-
 
 #[derive(Debug, Subcommand)]
 enum ManifestCommand {
@@ -228,8 +227,14 @@ fn run(cli: Cli) -> Result<(), String> {
                     .map_err(|error| format!("{}: {error}", manifest.display()))?;
                 let inventory_content = fs::read_to_string(&inventory)
                     .map_err(|error| format!("cannot read {}: {error}", inventory.display()))?;
-                let inventory_value: Inventory = serde_json::from_str(&inventory_content)
-                    .map_err(|error| format!("{}: invalid inventory JSON: {error}", inventory.display()))?;
+                let inventory_value: Inventory = serde_json::from_str(&inventory_content).map_err(
+                    |error| {
+                        format!(
+                            "{}: invalid inventory JSON: {error}",
+                            inventory.display()
+                        )
+                    },
+                )?;
                 let plan = build_plan(&manifest_value, &inventory_value)
                     .map_err(|error| error.to_string())?;
                 println!(
@@ -247,14 +252,15 @@ fn run(cli: Cli) -> Result<(), String> {
         Command::Cloudflare { command } => match command {
             CloudflareCommand::VerifyToken => {
                 let input = rpassword::prompt_password(
-                    "Cloudflare API token (input hidden; not saved): "
+                    "Cloudflare API token (input hidden; not saved): ",
                 )
                 .map_err(|error| format!("could not read token from terminal: {error}"))?;
-                let token = CloudflareApiToken::new(input)
-                    .map_err(|error| error.to_string())?;
-                let verifier = CloudflareTokenVerifier::new()
-                    .map_err(|error| error.to_string())?;
-                let result = verifier.verify(&token)
+                let token =
+                    CloudflareApiToken::new(input).map_err(|error| error.to_string())?;
+                let verifier =
+                    CloudflareTokenVerifier::new().map_err(|error| error.to_string())?;
+                let result = verifier
+                    .verify(&token)
                     .map_err(|error| error.to_string())?;
 
                 println!("Cloudflare API token is active.");
@@ -262,7 +268,9 @@ fn run(cli: Cli) -> Result<(), String> {
                 if let Some(expires_on) = result.expires_on {
                     println!("Expires on: {expires_on}");
                 }
-                println!("This check verifies token status only. Account and resource permissions are not yet checked.");
+                println!(
+                    "This check verifies token status only. Account and resource permissions are not yet checked."
+                );
             }
         },
         Command::Storage { command } => match command {
