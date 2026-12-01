@@ -220,21 +220,20 @@ fn run(cli: Cli) -> Result<(), String> {
             }
         },
         Command::Deploy { command } => match command {
-            DeployCommand::Plan { manifest, inventory } => {
+            DeployCommand::Plan {
+                manifest,
+                inventory,
+            } => {
                 let manifest_content = fs::read_to_string(&manifest)
                     .map_err(|error| format!("cannot read {}: {error}", manifest.display()))?;
                 let manifest_value = DeploymentManifest::from_toml(&manifest_content)
                     .map_err(|error| format!("{}: {error}", manifest.display()))?;
                 let inventory_content = fs::read_to_string(&inventory)
                     .map_err(|error| format!("cannot read {}: {error}", inventory.display()))?;
-                let inventory_value: Inventory = serde_json::from_str(&inventory_content).map_err(
-                    |error| {
-                        format!(
-                            "{}: invalid inventory JSON: {error}",
-                            inventory.display()
-                        )
-                    },
-                )?;
+                let inventory_value: Inventory =
+                    serde_json::from_str(&inventory_content).map_err(|error| {
+                        format!("{}: invalid inventory JSON: {error}", inventory.display())
+                    })?;
                 let plan = build_plan(&manifest_value, &inventory_value)
                     .map_err(|error| error.to_string())?;
                 println!(
@@ -247,22 +246,19 @@ fn run(cli: Cli) -> Result<(), String> {
                 } else if plan.approval_required {
                     eprintln!("customer approval is required before any future apply operation");
                 }
-                eprintln!("apply is disabled in this release; this command only prints a non-destructive preview.");
+                eprintln!(
+                    "apply is disabled in this release; this command only prints a non-destructive preview."
+                );
             }
         },
         Command::Cloudflare { command } => match command {
             CloudflareCommand::VerifyToken => {
-                let input = rpassword::prompt_password(
-                    "Cloudflare API token (input hidden; not saved): ",
-                )
-                .map_err(|error| format!("could not read token from terminal: {error}"))?;
-                let token =
-                    CloudflareApiToken::new(input).map_err(|error| error.to_string())?;
-                let verifier =
-                    CloudflareTokenVerifier::new().map_err(|error| error.to_string())?;
-                let result = verifier
-                    .verify(&token)
-                    .map_err(|error| error.to_string())?;
+                let input =
+                    rpassword::prompt_password("Cloudflare API token (input hidden; not saved): ")
+                        .map_err(|error| format!("could not read token from terminal: {error}"))?;
+                let token = CloudflareApiToken::new(input).map_err(|error| error.to_string())?;
+                let verifier = CloudflareTokenVerifier::new().map_err(|error| error.to_string())?;
+                let result = verifier.verify(&token).map_err(|error| error.to_string())?;
 
                 println!("Cloudflare API token is active.");
                 println!("Token identifier: {}", result.id);
