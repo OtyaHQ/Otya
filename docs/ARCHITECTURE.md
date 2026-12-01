@@ -36,7 +36,7 @@ The engine is the installable platform foundation. Its responsibilities are:
 - Starting, supervising and stopping Otya services.
 - Loading and running Otya packages.
 - Enforcing declared application capabilities and resource budgets.
-- Providing stable filesystem, network, clock, process and device interfaces.
+- Providing stable, documented filesystem, network, clock, process and device interfaces.
 - Managing package installation, verification, update and rollback.
 - Recording useful, privacy-conscious diagnostics.
 - Exposing versioned local system APIs.
@@ -177,3 +177,29 @@ A component is not considered ready because its source code exists. Each release
 - Recovery documentation and a tested recovery procedure.
 
 The release status must distinguish design-complete, implemented, CI-tested, manually verified and production-deployed.
+
+## 12. Customer-owned application deployment
+
+Otya Engine also provides a local infrastructure control plane for deploying Opoint and OWeb into customer-owned infrastructure. Cloudflare is the first provider, but application code must depend on provider-neutral Otya interfaces rather than directly on Cloudflare APIs.
+
+Two deployment profiles must coexist. The existing Otya ecosystem profile preserves the current OEnd/OID integration and Otya-owned Cloudflare resources. The new customer-owned standalone profile deploys into each customer's Cloudflare account and must not depend on private OEnd/OID Worker service bindings in Otya's account.
+
+The initial standalone Opoint model is one isolated installation per customer company, with multiple branches within that installation. This does not create a shared Otya-hosted multi-customer database.
+
+The standalone profile has three planes:
+
+1. **Local control plane:** Otya Engine, desktop application and CLI. It authenticates to the customer's infrastructure account, inspects resources, produces plans, applies approved changes, deploys signed artifacts, performs migrations and reconciles infrastructure.
+2. **Customer application plane:** Opoint and OWeb Workers, databases, object storage, queues and web dashboards deployed into the customer's account. This plane owns customer business data and continues operating without the desktop app running.
+3. **Optional Otya service plane:** signed release metadata, artifact distribution, documentation, optional Otya ID federation and Otya-managed platform communications. It is not the customer application runtime and must not be required for core business operations.
+
+The customer receives both a local desktop interface and a CLI. They use the same versioned engine operations; the desktop application must not fork or duplicate provisioning logic.
+
+The customer-hosted web dashboard is the application management surface. It manages business configuration through authenticated server-side APIs but does not hold Cloudflare account API credentials. Account-level infrastructure changes are performed by the local control plane or a separately approved customer-controlled agent.
+
+Customer-local identity is the default for new standalone deployments. Otya ID may be connected through optional OIDC federation. The current Otya ecosystem profile continues to use OID until a separately reviewed migration is completed.
+
+The default standalone Opoint/OWeb installation must not require a customer GitHub, Firebase or Resend account. Otya publishes signed customer-installable artifacts. Otya manages platform email and native push; customers provide SMS provider credentials for their own business/transactional SMS. Payment, mobile-money and banking integrations remain customer-owned.
+
+Provisioning is manifest-driven, deterministic, idempotent, reviewable and auditable. MCP may help an operator discover or invoke approved operations, but it is not the source of truth and cannot bypass typed validation, approval gates or audit logging.
+
+See [Customer-Owned Cloudflare Deployment](architecture/CUSTOMER_OWNED_CLOUDFLARE_DEPLOYMENT.md), [Customer Management and Identity](architecture/CUSTOMER_MANAGEMENT_AND_IDENTITY.md), [Initial Opoint/OWeb Compatibility Audit](architecture/OPoint_OWeb_DEPLOYMENT_COMPATIBILITY_AUDIT.md) and [ADR 0002](decisions/0002-customer-owned-control-plane.md) for the detailed contracts.
