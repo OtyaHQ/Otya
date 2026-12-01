@@ -9,7 +9,6 @@ use otya_engine_deploy::{
     ResourceKind, INVENTORY_SCHEMA_VERSION,
 };
 use reqwest::blocking::{Client, Response};
-use reqwest::header::HeaderMap;
 use reqwest::redirect::Policy;
 use reqwest::StatusCode;
 use serde::Deserialize;
@@ -23,7 +22,6 @@ const MAX_TOKEN_RESPONSE_BYTES: u64 = 64 * 1024;
 const MAX_LIST_RESPONSE_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_PAGE_COUNT: usize = 50;
 
-const ACCOUNT_LIST_PERMISSION: &str = "Accounts Read";
 const WORKERS_READ_PERMISSION: &str = "Workers Scripts Read";
 const D1_READ_PERMISSION: &str = "D1 Read";
 const R2_READ_PERMISSION: &str = "Workers R2 Storage Read";
