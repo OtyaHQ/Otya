@@ -1,0 +1,7 @@
+{
+  "schema_version": "otya.inventory/v1",
+  "provider": "cloudflare",
+  "account_id": "replace-with-customer-account-id",
+  "environment": "development",
+  "resources": []
+}
