@@ -1,6 +1,8 @@
-# Opoint customer-owned standalone profile.
-# This manifest declares resource names and bindings only. It contains no
-# customer account identifiers, credentials, secret values or customer data.
+# Cloudflare-specific resource-plan example for the optional Cloudflare host adapter.
+# This is NOT the universal customer Opoint installer. D1 is used only because
+# this sample exercises the Cloudflare adapter; supported existing customer
+# databases must be integrated through the provider-neutral DB adapter contract.
+# No customer account identifiers, credentials, secret values or customer data.
 schema_version = "otya.deployment/v1"
 
 [application]
