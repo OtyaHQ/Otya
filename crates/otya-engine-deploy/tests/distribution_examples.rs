@@ -35,7 +35,8 @@ fn opoint_is_one_platform_with_android_and_oweb_clients() {
             "oweb-otya-public-site",
             "oweb-operator-console",
             "oweb-developer-portal"
-        ].contains(&component.id.as_str())),
+        ]
+        .contains(&component.id.as_str())),
         "Otya public and owner-only portal features must not be bundled into customer Opoint installs"
     );
     assert!(
