@@ -433,7 +433,9 @@ fn run(cli: Cli) -> Result<(), String> {
                 #[cfg(not(target_os = "linux"))]
                 {
                     let _ = instance;
-                    return Err("the local control service is currently supported on Linux only".to_owned());
+                    return Err(
+                        "the local control service is currently supported on Linux only".to_owned(),
+                    );
                 }
             }
             ServiceCommand::Status { instance, json } => {
@@ -443,11 +445,19 @@ fn run(cli: Cli) -> Result<(), String> {
                     if json {
                         println!(
                             "{}",
-                            serde_json::to_string_pretty(&status)
-                                .map_err(|error| format!("could not encode service status: {error}"))?
+                            serde_json::to_string_pretty(&status).map_err(|error| format!(
+                                "could not encode service status: {error}"
+                            ))?
                         );
                     } else {
-                        println!("Otya Engine local control service: {}", if status.running { "running" } else { "not running" });
+                        println!(
+                            "Otya Engine local control service: {}",
+                            if status.running {
+                                "running"
+                            } else {
+                                "not running"
+                            }
+                        );
                         println!("socket: {}", status.socket.display());
                         println!("protocol: {}", status.protocol_version);
                     }
@@ -505,7 +515,11 @@ fn doctor_report() -> DoctorReport {
             },
             DoctorCheck {
                 name: "service",
-                status: if cfg!(target_os = "linux") { "available" } else { "unsupported" },
+                status: if cfg!(target_os = "linux") {
+                    "available"
+                } else {
+                    "unsupported"
+                },
                 detail: if cfg!(target_os = "linux") {
                     "An optional owner-only local control socket is available; it is not a product workload supervisor.".to_owned()
                 } else {
