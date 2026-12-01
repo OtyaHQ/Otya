@@ -1,5 +1,5 @@
 use otya_engine_deploy::{
-    DatabaseEngine, DistributionKind, DistributionManifest, DISTRIBUTION_SCHEMA_VERSION,
+    DISTRIBUTION_SCHEMA_VERSION, DatabaseEngine, DistributionKind, DistributionManifest,
     HostTarget, ImplementationStatus,
 };
 
@@ -17,12 +17,10 @@ fn opoint_distribution_descriptor_validates_and_marks_desktop_as_planned() {
             && database.status == ImplementationStatus::Implemented
     }));
     assert!(manifest.targets.iter().any(|target| {
-        target.platform == HostTarget::Windows
-            && target.status == ImplementationStatus::Planned
+        target.platform == HostTarget::Windows && target.status == ImplementationStatus::Planned
     }));
     assert!(manifest.components.iter().any(|component| {
-        component.id == "desktop-client"
-            && component.status == ImplementationStatus::Planned
+        component.id == "desktop-client" && component.status == ImplementationStatus::Planned
     }));
     assert!(manifest.secrets.iter().all(|secret| secret.name != "value"));
 }
@@ -30,7 +28,10 @@ fn opoint_distribution_descriptor_validates_and_marks_desktop_as_planned() {
 #[test]
 fn oweb_distribution_requires_compatible_opoint_api_and_no_direct_database() {
     let manifest = DistributionManifest::from_toml(OWEB).expect("OWeb distribution");
-    assert_eq!(manifest.distribution.kind, DistributionKind::BrowserWorkspace);
+    assert_eq!(
+        manifest.distribution.kind,
+        DistributionKind::BrowserWorkspace
+    );
     assert_eq!(manifest.dependencies.len(), 1);
     assert_eq!(manifest.dependencies[0].distribution_id, "opoint");
     assert_eq!(
