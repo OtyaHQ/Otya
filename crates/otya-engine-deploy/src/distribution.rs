@@ -408,5 +408,5 @@ fn is_secret_name(value: &str) -> bool {
 }
 
 fn is_capability_name(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 128 && value.split('.').all(|part| is_slug(part))
+    !value.is_empty() && value.len() <= 128 && value.split('.').all(is_slug)
 }
