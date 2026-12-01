@@ -1,0 +1,108 @@
+schema_version = "otya.distribution/v1"
+
+[distribution]
+id = "opoint"
+name = "Opoint Business"
+version = "0.1.0"
+kind = "application"
+engine_api = ">=0.1.0, <0.2.0"
+release_channel = "beta"
+capabilities = ["business.retail", "business.inventory", "database.transactions", "payments.webhooks", "security.audit"]
+
+[distribution.artifact]
+file = "opoint-0.1.0.otya"
+digest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+[distribution.signing]
+algorithm = "ed25519"
+key_id = "example-dev-key"
+signature = "EXAMPLE_ONLY_NOT_A_RELEASE_SIGNATURE"
+
+[distribution.provenance]
+sbom = "provenance/opoint.spdx.json"
+attestation = "provenance/opoint.intoto.jsonl"
+
+[[distribution.targets]]
+host = "cloudflare-workers"
+runtime = "wasm"
+architecture = "wasm32"
+status = "experimental"
+
+[[distribution.targets]]
+host = "linux"
+runtime = "native"
+architecture = "x86_64"
+status = "planned"
+
+[[distribution.targets]]
+host = "linux"
+runtime = "native"
+architecture = "aarch64"
+status = "planned"
+
+[[distribution.components]]
+id = "opoint-api"
+kind = "api"
+version = "0.1.0"
+required = true
+
+[[distribution.components]]
+id = "opoint-android-client"
+kind = "mobile_app"
+version = "0.1.0"
+required = true
+
+[[distribution.components]]
+id = "opoint-business-modules"
+kind = "module"
+version = "0.1.0"
+required = true
+
+[[distribution.databases]]
+engine = "postgresql"
+version = ">=15.0.0, <18.0.0"
+purpose = "primary"
+alternative = true
+
+[[distribution.databases]]
+engine = "cloudflare_d1"
+version = ">=1.0.0"
+purpose = "primary"
+alternative = true
+
+[[distribution.providers]]
+id = "mtn-momo"
+capabilities = ["payments.mobile_money"]
+required = false
+
+[[distribution.providers]]
+id = "airtel-money"
+capabilities = ["payments.mobile_money"]
+required = false
+
+[[distribution.configuration]]
+key = "opoint.public_base_url"
+value_type = "url"
+required = true
+
+[[distribution.configuration]]
+key = "opoint.default_currency"
+value_type = "string"
+required = true
+
+[[distribution.secrets]]
+name = "DATABASE_URL"
+scope = "database"
+required = true
+
+[[distribution.secrets]]
+name = "PAYMENT_PROVIDER_TOKEN"
+scope = "provider"
+required = false
+
+[distribution.lifecycle]
+install_preflight = "opoint.install.preflight"
+health_check = "opoint.health.check"
+upgrade_preflight = "opoint.upgrade.preflight"
+migration_preview = "opoint.migration.preview"
+recovery_check = "opoint.recovery.check"

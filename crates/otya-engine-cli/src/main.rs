@@ -11,7 +11,7 @@ use otya_engine_cloudflare::{CloudflareApiToken, CloudflareClient, CloudflareTok
 use otya_engine_core::{
     DiagnosticSeverity, StorageConfig, discover_engine_paths_for, parse_config,
 };
-use otya_engine_deploy::{DeploymentManifest, Environment, Inventory, build_plan};
+use otya_engine_deploy::{DeploymentManifest, DistributionManifest, Environment, Inventory, build_plan};
 
 #[cfg(target_os = "linux")]
 use otya_engine_core::{DEFAULT_CONFIG_FILE_NAME, starter_config_toml};
@@ -69,6 +69,11 @@ enum Command {
         #[command(subcommand)]
         command: ManifestCommand,
     },
+    /// Validate an installable Otya product distribution manifest.
+    Distribution {
+        #[command(subcommand)]
+        command: DistributionCommand,
+    },
     /// Preview resource changes against an explicit inventory snapshot.
     Deploy {
         #[command(subcommand)]
@@ -106,9 +111,19 @@ enum StorageCommand {
 
 #[derive(Debug, Subcommand)]
 enum ManifestCommand {
-    /// Parse and validate a deployment manifest.
+    /// Parse and validate a provider deployment manifest.
     Check {
-        /// Path to the application deployment manifest.
+        /// Path to the provider deployment manifest.
+        #[arg(long, value_name = "FILE")]
+        file: PathBuf,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum DistributionCommand {
+    /// Parse and validate a product package manifest. This does not install the package.
+    Check {
+        /// Path to the product distribution manifest.
         #[arg(long, value_name = "FILE")]
         file: PathBuf,
     },
@@ -257,6 +272,31 @@ fn run(cli: Cli) -> Result<(), String> {
                     manifest.application.id,
                     manifest.resources.len(),
                     manifest.secrets.len()
+                );
+            }
+        },
+        Command::Distribution { command } => match command {
+            DistributionCommand::Check { file } => {
+                let content = fs::read_to_string(&file)
+                    .map_err(|error| format!("cannot read {}: {error}", file.display()))?;
+                let manifest = DistributionManifest::from_toml(&content)
+                    .map_err(|error| format!("{}: {error}", file.display()))?;
+                println!(
+                    "Distribution valid: {} {} ({}) — {:?}, {} components, {} host targets",
+                    manifest.distribution.name,
+                    manifest.distribution.version,
+                    manifest.distribution.id,
+                    manifest.distribution.kind,
+                    manifest.distribution.components.len(),
+                    manifest.distribution.targets.len()
+                );
+                println!(
+                    "Engine API: {} | release channel: {:?}",
+                    manifest.distribution.engine_api,
+                    manifest.distribution.release_channel
+                );
+                println!(
+                    "Artifact digest metadata valid; signature verification and installation are not performed by this command."
                 );
             }
         },

@@ -1,0 +1,63 @@
+schema_version = "otya.distribution/v1"
+
+[distribution]
+id = "oweb"
+name = "OWeb Companion Website"
+version = "0.1.0"
+kind = "companion_website"
+engine_api = ">=0.1.0, <0.2.0"
+release_channel = "beta"
+capabilities = ["web.public_content", "web.authenticated_workspace", "security.session_boundary"]
+
+[distribution.artifact]
+file = "oweb-0.1.0.otya"
+digest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+[distribution.signing]
+algorithm = "ed25519"
+key_id = "example-dev-key"
+signature = "EXAMPLE_ONLY_NOT_A_RELEASE_SIGNATURE"
+
+[distribution.provenance]
+sbom = "provenance/oweb.spdx.json"
+attestation = "provenance/oweb.intoto.jsonl"
+
+[[distribution.targets]]
+host = "web"
+runtime = "browser"
+architecture = "portable"
+status = "experimental"
+
+[[distribution.components]]
+id = "oweb-site"
+kind = "web"
+version = "0.1.0"
+required = true
+
+[[distribution.components]]
+id = "oweb-session-bff"
+kind = "service"
+version = "0.1.0"
+required = false
+
+[[distribution.dependencies]]
+distribution_id = "opoint"
+api = ">=0.1.0, <0.2.0"
+required = true
+
+[[distribution.configuration]]
+key = "oweb.opoint_api_base_url"
+value_type = "url"
+required = true
+
+[[distribution.secrets]]
+name = "OWEB_SESSION_SECRET"
+scope = "application"
+required = false
+
+[distribution.lifecycle]
+install_preflight = "oweb.install.preflight"
+health_check = "oweb.health.check"
+upgrade_preflight = "oweb.upgrade.preflight"
+migration_preview = "oweb.migration.preview"
+recovery_check = "oweb.recovery.check"
