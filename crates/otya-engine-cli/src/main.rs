@@ -242,11 +242,12 @@ fn run(cli: Cli) -> Result<(), String> {
                     serde_json::to_string_pretty(&plan)
                         .map_err(|error| format!("could not encode deployment plan: {error}"))?
                 );
-                if !plan.safe_to_apply {
+                if !plan.conflicts_resolved {
                     eprintln!("plan contains resource conflicts; it must not be applied");
                 } else if plan.approval_required {
                     eprintln!("customer approval is required before any future apply operation");
                 }
+                eprintln!("apply is disabled in this release; this command only prints a non-destructive preview.");
             }
         },
         Command::Cloudflare { command } => match command {
