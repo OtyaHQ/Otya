@@ -5,10 +5,10 @@ pub mod manifest;
 pub mod planner;
 
 pub use distribution::{
-    CapabilityRequirement, ComponentKind, ComponentSpec, DatabaseEngine, DatabaseRequirement,
-    DistributionError, DistributionIdentity, DistributionKind, DistributionManifest,
-    HostTarget, ImplementationStatus, ProductDependency, ReleaseChannel, SecretReference,
-    TargetSpec, DISTRIBUTION_SCHEMA_VERSION,
+    CapabilityRequirement, ComponentKind, ComponentSpec, DISTRIBUTION_SCHEMA_VERSION,
+    DatabaseEngine, DatabaseRequirement, DistributionError, DistributionIdentity, DistributionKind,
+    DistributionManifest, HostTarget, ImplementationStatus, ProductDependency, ReleaseChannel,
+    SecretReference, TargetSpec,
 };
 pub use manifest::{
     ApplicationSpec, BindingSpec, DEPLOYMENT_SCHEMA_VERSION, DeploymentManifest, DeploymentProfile,
