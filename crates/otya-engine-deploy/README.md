@@ -1,6 +1,32 @@
-# Otya Engine deployment planner
+# Otya Engine distribution and deployment descriptors
 
-Experimental crate for declarative deployment manifests and local desired-state planning.
+Experimental crate for strict Otya product distribution descriptors and provider-specific deployment manifests.
+
+## Product distribution descriptor
+
+The new `otya.distribution/v1` schema describes a versioned product package independently of where it is installed. It records:
+- distribution identity, kind, version and release channel;
+- minimum Engine and Engine API version requirements;
+- host targets with an explicit readiness state (planned, prototype, implemented or released);
+- versioned components and their implementation status;
+- product dependencies and required API compatibility range;
+- database engines/version ranges and adapter readiness;
+- Engine capability requirements;
+- secret reference names and purposes only.
+
+Examples:
+```sh
+otya distribution check --file examples/distributions/opoint.otya-distribution.toml
+otya distribution check --file examples/distributions/oweb.otya-distribution.toml
+```
+
+OWeb declares a required dependency on a compatible Opoint API and declares no database of its own. Opoint's example marks Windows/macOS desktop targets as planned; it does not claim a desktop client is already released.
+
+This first descriptor implementation validates syntax and compatibility metadata only. It is not yet a signed package, installer, release channel, cryptographic signature verifier or deployment executor. Do not treat `prototype`/ `planned` capabilities as available for production installation.
+
+## Provider-specific deployment manifest
+
+The current experimental `otya.deployment/v1` schema is a separate Cloudflare resource-planning contract. It declares desired Cloudflare resources, Worker bindings and secret references for the selected deployment profile/environment. It must not be confused with the product distribution descriptor, and D1 in the sample does not make D1 mandatory for Opoint customers.
 
 ## Manifest
 
