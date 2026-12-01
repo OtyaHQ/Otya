@@ -13,6 +13,9 @@ path = "src/main.rs"
 [dependencies]
 clap.workspace = true
 otya-engine-core = { path = "../otya-engine-core" }
+otya-engine-deploy = { path = "../otya-engine-deploy" }
+otya-engine-cloudflare = { path = "../otya-engine-cloudflare" }
+rpassword = "7.3"
 serde.workspace = true
 serde_json.workspace = true
 
