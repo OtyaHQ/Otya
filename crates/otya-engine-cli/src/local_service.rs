@@ -93,7 +93,9 @@ pub fn run(instance: Option<&str>) -> Result<(), String> {
         .map_err(|error| format!("could not bind the local operator socket: {error}"))?;
     if let Err(error) = fs::set_permissions(&socket, Permissions::from_mode(0o600)) {
         let _ = fs::remove_file(&socket);
-        return Err(format!("could not restrict operator socket permissions: {error}"));
+        return Err(format!(
+            "could not restrict operator socket permissions: {error}"
+        ));
     }
 
     let metadata = fs::symlink_metadata(&socket)
@@ -170,7 +172,9 @@ pub fn status(instance: Option<&str>) -> Result<ServiceStatus, String> {
     if !socket_metadata.file_type().is_socket()
         || socket_metadata.uid() != parent_metadata.uid()
     {
-        return Err("operator socket path is not a socket owned by this runtime directory owner".to_owned());
+        return Err(
+            "operator socket path is not a socket owned by this runtime directory owner".to_owned(),
+        );
     }
     if socket_metadata.mode() & 0o7777 != 0o600 {
         return Err("operator socket permissions are not owner-only".to_owned());
@@ -209,7 +213,9 @@ fn validate_socket_path(path: &Path) -> Result<(), String> {
 
     // Linux sockaddr_un.sun_path is 108 bytes including its terminating NUL.
     if path.as_os_str().as_bytes().len() > 107 {
-        return Err("operator socket path exceeds the Linux Unix-domain socket path limit".to_owned());
+        return Err(
+            "operator socket path exceeds the Linux Unix-domain socket path limit".to_owned(),
+        );
     }
     Ok(())
 }
@@ -218,14 +224,23 @@ fn remove_stale_socket(path: &Path, parent_metadata: &Metadata) -> Result<(), St
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(format!("could not inspect existing operator socket: {error}")),
+        Err(error) => {
+            return Err(format!(
+                "could not inspect existing operator socket: {error}"
+            ));
+        }
     };
 
     if !metadata.file_type().is_socket() {
-        return Err("operator socket path already exists and is not a socket; it was not changed".to_owned());
+        return Err(
+            "operator socket path already exists and is not a socket; it was not changed"
+                .to_owned(),
+        );
     }
     if metadata.uid() != parent_metadata.uid() {
-        return Err("existing operator socket has an unexpected owner; it was not changed".to_owned());
+        return Err(
+            "existing operator socket has an unexpected owner; it was not changed".to_owned(),
+        );
     }
     if metadata.mode() & 0o7777 != 0o600 {
         return Err("existing operator socket is not owner-only; it was not changed".to_owned());
@@ -235,12 +250,15 @@ fn remove_stale_socket(path: &Path, parent_metadata: &Metadata) -> Result<(), St
         Ok(response) if response.ok => {
             Err("Otya local operator service is already running for this installation".to_owned())
         }
-        Ok(_) => Err("existing operator socket did not pass the protocol check; it was not changed".to_owned()),
-        Err(error) if is_stale_socket_error(&error) => {
-            fs::remove_file(path)
-                .map_err(|remove_error| format!("could not remove stale owned socket: {remove_error}"))
-        }
-        Err(error) => Err(format!("existing operator socket cannot be safely checked: {error}")),
+        Ok(_) => Err(
+            "existing operator socket did not pass the protocol check; it was not changed"
+                .to_owned(),
+        ),
+        Err(error) if is_stale_socket_error(&error) => fs::remove_file(path)
+            .map_err(|remove_error| format!("could not remove stale owned socket: {remove_error}")),
+        Err(error) => Err(format!(
+            "existing operator socket cannot be safely checked: {error}"
+        )),
     }
 }
 
@@ -281,7 +299,10 @@ fn serve_connection(mut stream: UnixStream) -> io::Result<()> {
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "response serialization failed"))?;
     output.push(b'\n');
     if output.len() > MAX_RESPONSE_BYTES {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "response exceeded limit"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "response exceeded limit",
+        ));
     }
     stream.write_all(&output)?;
     stream.flush()
@@ -368,7 +389,9 @@ fn exchange(socket: &Path, id: &str, method: &str) -> Result<Response, String> {
         .read_until(b'\n', &mut line)
         .map_err(|error| format!("could not read local operator response: {error}"))?;
     if read == 0 || line.len() > MAX_RESPONSE_BYTES || !line.ends_with(b"\n") {
-        return Err("local operator response was missing or exceeded the protocol limit".to_owned());
+        return Err(
+            "local operator response was missing or exceeded the protocol limit".to_owned(),
+        );
     }
     let response: Response = serde_json::from_slice(&line[..line.len() - 1])
         .map_err(|_| "local operator response was invalid".to_owned())?;
