@@ -17,22 +17,49 @@ fn opoint_is_one_platform_with_android_and_oweb_clients() {
         "oweb-operator-console",
         "oweb-developer-portal",
     ] {
-        assert!(components.iter().any(|component| component.id == id), "missing {id}");
+        assert!(
+            components.iter().any(|component| component.id == id),
+            "missing {id}"
+        );
     }
-    assert!(manifest.distribution.targets.iter().any(|target| target.host == "linux" && target.status == TargetStatus::Planned));
-    assert!(manifest.distribution.targets.iter().any(|target| target.host == "web" && target.status == TargetStatus::Experimental));
-    assert!(manifest.distribution.secrets.iter().all(|secret| secret.name != "secret-value"));
+    assert!(
+        manifest
+            .distribution
+            .targets
+            .iter()
+            .any(|target| target.host == "linux" && target.status == TargetStatus::Planned)
+    );
+    assert!(
+        manifest
+            .distribution
+            .targets
+            .iter()
+            .any(|target| target.host == "web" && target.status == TargetStatus::Experimental)
+    );
+    assert!(
+        manifest
+            .distribution
+            .secrets
+            .iter()
+            .all(|secret| secret.name != "secret-value")
+    );
 }
 
 #[test]
 fn unknown_fields_are_rejected() {
-    let invalid = OPOINT.replace("kind = \"application\"", "kind = \"application\"\nunexpected = true");
+    let invalid = OPOINT.replace(
+        "kind = \"application\"",
+        "kind = \"application\"\nunexpected = true",
+    );
     assert!(DistributionManifest::from_toml(&invalid).is_err());
 }
 
 #[test]
 fn secret_values_cannot_be_added_to_manifest() {
-    let invalid = OPOINT.replace("scope = \"database\"", "scope = \"database\"\nvalue = \"do-not-accept-secret-material\"");
+    let invalid = OPOINT.replace(
+        "scope = \"database\"",
+        "scope = \"database\"\nvalue = \"do-not-accept-secret-material\"",
+    );
     assert!(DistributionManifest::from_toml(&invalid).is_err());
 }
 
