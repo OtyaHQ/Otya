@@ -1,111 +1,99 @@
 # Otya
 
-**Otya is an integrated systems platform, language and operating environment.**
+**Otya is an independently installable, cross-platform application and computing platform.**
 
-> Status: experimental foundation. This repository currently establishes architecture and language direction. It is not a released operating system, production engine, or security-certified runtime.
+> Status: experimental foundation. Otya is not a replacement operating system, kernel, Linux distribution or mobile operating system. It runs on top of existing operating systems and customer-controlled infrastructure.
 
-## One platform, several layers
+## The idea
 
-Otya is developed as one coordinated platform with clearly separated components:
+Build one platform that lets individuals, developers and organizations create, install, connect and operate applications and digital services across the devices and infrastructure they already use.
 
-- **Otya Engine** — the installable systems foundation: runtime hosting, services, package lifecycle, permissions, system APIs and device integration.
-- **Otya Language (.ot)** — the native developer-facing language for applications, services, automation and eventually parts of the platform itself.
-- **Otya Runtime** — loads and executes compiled Otya modules under explicit resource limits and capability permissions.
+Otya must not require every user to run Otya-owned servers. Each installation belongs to its operator and controls its own projects, users, data, integrations, permissions and deployments.
+
+## Platform components
+
+- **Otya Engine** — the portable Rust foundation: application runtime hosting, services, permissions, local APIs, package lifecycle, diagnostics and deployment coordination.
+- **Otya Language (.ot)** — the native language for building Otya applications, modules, services and automation.
 - **Otya Toolchain** — compiler, formatter, test runner, package manager, diagnostics and developer CLI.
-- **Otya OS** — a complete operating environment that combines the engine, system services, user experience and a supported kernel.
+- **Otya Runtime** — executes supported Otya packages through versioned, portable interfaces and explicit capability grants.
+- **Otya Platform Services** — optional installation-local capabilities such as identity, access control, storage, secrets, jobs, notifications, integrations, observability and recovery.
+- **Otya Console and SDKs** — browser, desktop and mobile interfaces for people and developers to manage and build with the platform.
 
-These are components of one platform, not separate products that need unrelated repositories.
+These are parts of one platform. They are not a new operating system.
 
-## The Linux relationship
+## Run where people already work
 
-The initial Otya OS target will use the Linux kernel as its hardware and kernel foundation. Otya will build its own platform layer above it.
+Otya is designed to run across supported existing environments:
 
-That gives the project access to an established kernel and driver ecosystem while it develops its own language, engine, system interfaces, packages, desktop/user experience and installation experience.
+- Linux, Windows and macOS hosts.
+- Android and iOS devices through supported mobile clients and, where platform restrictions allow, local runtime components.
+- Web browsers and progressive web experiences.
+- Customer-owned servers, private infrastructure and cloud environments.
+- Phone-first development and remote management, so a user can work from a phone without owning a PC. Workloads may run locally or on infrastructure the user controls.
 
-Otya Engine should also be installable on a supported existing Linux distribution. A later Otya OS image can bundle the engine and the rest of the Otya environment into a bootable installer.
+The host operating system remains responsible for boot, kernel, hardware drivers, process scheduling and its native desktop/mobile environment. Otya uses supported host interfaces; it does not replace them.
 
-A custom kernel is a possible future research direction, not a prerequisite for the first useful release. Replacing Linux should require a clear technical reason, a maintained driver strategy and measurable benefits.
+The Rust implementation currently uses Linux CI and development targets. Windows, macOS, Android, iOS and browser support must each be earned through real build, compatibility, security and device tests. Do not claim a target is supported merely because an architecture document names it.
 
-## Initial technical direction
+## One installation, one operator
 
-- Bootstrap implementation: Rust.
-- Otya source files: .ot.
-- Initial portable application target: WebAssembly, with interfaces shaped for the WebAssembly Component Model and WASI.
-- Initial embeddable runtime candidate: Wasmtime.
-- Initial OS foundation: Linux.
-- Package manifest: otya.toml.
-- Planned distributable package extension: .otpkg (not yet a stable format).
+The core isolation rule is:
 
-Wasmtime is designed to run WebAssembly, WASI and the Component Model outside browsers. Its documentation describes portable system interfaces and component composition. See the [Wasmtime documentation](https://docs.wasmtime.dev/) and [Component Model documentation](https://component-model.bytecodealliance.org/).
+- One Otya installation belongs to one individual or organization.
+- That operator can manage multiple projects, applications, environments, users and teams.
+- Every project keeps its own data authority, permissions, credentials, configuration and lifecycle.
+- Shared services are opt-in and granted by explicit project-scoped permissions.
+- Separate operators run separate installations; there is no mandatory global Otya customer database or vendor-operated control plane.
 
-Rust is the bootstrap implementation language, not the language developers must use to build Otya applications. See [The Rust Programming Language](https://doc.rust-lang.org/book/).
+A platform installation can be local, on a customer-owned server, or in the customer's chosen cloud. The operator chooses where workloads and data live.
 
-These are starting decisions for the prototype. They must be validated with working code, benchmarks, compatibility tests and security review before being treated as permanent standards.
+## The .ot language and packages
 
-## Example direction
+The .ot extension identifies Otya source code. The language is intended for application logic, services, modules and automation. The compiler and self-hosting toolchain are under development.
 
-The following is proposed Otya 0.1 syntax. It is a language design example, not a claim that the compiler already runs it.
+Configuration and package metadata remain structured formats such as otya.toml. A future .otpkg format can package compiled modules, metadata and dependency information. Its binary layout, signing rules and repository protocol are not stable yet.
 
-~~~ot
-module hello;
+Not every file must use .ot, and Otya should integrate with existing languages and tools rather than force every task into one language. Rust is the bootstrap implementation language; Python, TypeScript, Dart and other ecosystems can integrate through stable SDKs and APIs.
 
-use std::io;
+## Relationship with the existing Otya ecosystem
 
-fn main() {
-    io::println("Hello from Otya!");
-}
-~~~
+The unified platform should integrate existing projects without forcing them into one codebase or database:
 
-The .ot extension identifies Otya source code. Configuration and package metadata remain structured data files such as otya.toml; not every file needs to use .ot.
+- **OEnd** — existing backend, API gateway and service integration layer.
+- **OID** — existing Otya identity and account-security service.
+- **Opoint** — business operations and financial application.
+- **O** — private AI and owner-assistant application.
+- **OWeb** — browser workspace and Otya web experiences.
+- **OBackup** — backup and recovery services.
+- **OHub** — public developer and partner documentation.
+- **Omy Play** — separate local-first media product; it remains outside the unified product consolidation.
 
-## Target repository layout
+Existing products keep their data ownership and authorization rules. Engine adoption happens through reviewed, versioned interfaces and reversible migrations—not by silently replacing production services.
 
-~~~text
-otya/
-  compiler/       # lexer, parser, type checker and code generation
-  runtime/        # Wasm execution and capability host
-  engine/         # services, system APIs and lifecycle management
-  std/            # Otya standard library
-  tools/          # CLI, formatter, test runner and package manager
-  sdk/            # public interfaces and development tooling
-  os/             # Linux integration and Otya OS composition
-  installer/      # engine installer and future OS image tooling
-  docs/           # architecture, language and security specifications
-  examples/       # small .ot programs
-  tests/          # compiler, runtime and compatibility tests
-~~~
+## Technology direction
 
-This is the intended architecture, not yet the implemented directory tree.
+- Rust for the portable Engine core and security-sensitive components.
+- WebAssembly/WASI and the Component Model as an initial portable module target, subject to validation.
+- Linux as the first fully exercised development/host target, not the definition of Otya.
+- SQLite for embedded deployments and PostgreSQL as an optional server database adapter.
+- Python and Dart/Flutter SDKs as optional integrations, not required runtimes.
+- Cloudflare, GitHub, Firebase, Supabase, Resend and other providers as optional adapters. Users own their provider accounts and credentials.
 
-## Boundaries with the existing Otya ecosystem
-
-Otya Engine is a platform foundation. It does not replace or absorb the existing Otya products and their data ownership.
-
-- OEnd remains the existing shared backend and service integration layer.
-- OID remains the existing identity and account-security service.
-- Omy Play remains the local-first media product.
-- Opoint remains the private company operations product.
-- O remains the private owner intelligence application.
-- OHub remains the public developer and partner documentation surface.
-
-The engine may provide versioned local and remote integration interfaces, but it must not silently become a second identity provider, business database, or shared backend. Existing product boundaries and permissions remain authoritative.
-
-Third-party APIs and services are integrations, not guarantees. An adapter must declare its permissions, version, authentication requirements, health checks and failure behavior. The engine must not claim that an external API is correct, legal, available or compatible merely because an adapter exists.
+These are implementation directions, not claims that every adapter or platform is complete.
 
 ## Development status
 
-The first milestones are architecture and language specification, a Rust bootstrap compiler, a constrained runtime, a small standard library and reproducible tests. The installable engine comes after those core contracts work.
+The repository currently contains architecture and language specifications. The experimental Rust Engine implementation is being developed on review branches and is not yet merged into main. The .ot compiler, complete Engine services, installer, cross-platform release packages and integrated Console remain unfinished.
 
-No release should be described as production-ready until its supported platforms, installation and recovery flows, upgrade behavior, security boundaries, compatibility policy and test evidence are published.
+A feature is complete only after implementation, automated tests, supported-host/device verification, security review and release evidence. Design documents and successful CI runs on an unmerged branch are not production releases.
 
-## Licensing and community status
+## Licensing and community
 
-This repository is currently public, but it does not yet contain an approved open-source license or contribution agreement. Public visibility alone does not grant permission to reuse, redistribute or modify the code.
-
-The license, trademark policy, contributor process and governance model must be approved and published before accepting external code contributions. Architecture proposals and issue discussions can help shape the project in the meantime.
+This repository does not yet have an approved license and contributor agreement. Public visibility alone does not grant permission to reuse, redistribute or modify the code. Approve the license, trademark policy, contribution terms and governance before accepting external code contributions.
 
 ## Start here
 
+- [Platform boundaries and product invariants](docs/PLATFORM_BOUNDARIES.md)
 - [Platform architecture](docs/ARCHITECTURE.md)
 - [Otya Language 0.1 draft](docs/LANGUAGE_V0_1.md)
 - [Bootstrap and self-hosting](docs/BOOTSTRAP_AND_SELF_HOSTING.md)
