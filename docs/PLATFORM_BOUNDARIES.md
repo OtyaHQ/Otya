@@ -41,7 +41,7 @@ The initial engineering host may be Linux, but Linux is not the product definiti
 - OWeb provides browser interfaces through separate secured profiles.
 - OBackup is responsible for recovery evidence, including actual restore tests.
 - OHub remains public developer documentation.
-- Omy Play remains a separate media product and is not part of the consolidated platform consolidation.
+- Omy Play remains a separate media product and is not part of the platform consolidation.
 
 Integration does not require merging repositories, databases or deployment units. Use versioned contracts and explicit service grants.
 
