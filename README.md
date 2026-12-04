@@ -98,6 +98,7 @@ This repository does not yet have an approved license and contributor agreement.
 - [Otya Language 0.1 draft](docs/LANGUAGE_V0_1.md)
 - [Bootstrap and self-hosting](docs/BOOTSTRAP_AND_SELF_HOSTING.md)
 - [Roadmap and acceptance gates](docs/ROADMAP.md)
-- [Platform foundation decision](docs/decisions/0001-platform-foundation.md)
+- [Current product decision: cross-platform platform, not an OS](docs/decisions/0002-cross-platform-platform.md)
+- [Historical foundation decision](docs/decisions/0001-platform-foundation.md)
 - [Contributing guidance](CONTRIBUTING.md)
 - [Security policy](SECURITY.md)
