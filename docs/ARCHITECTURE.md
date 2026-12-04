@@ -1,179 +1,168 @@
 # Otya Platform Architecture
 
-**Status:** proposed architecture for the experimental foundation.
+**Status:** proposed architecture for an experimental, cross-platform application and computing platform.
 
-## 1. Product model
+## 1. Product definition
 
-Otya is one platform with multiple cooperating layers:
+Otya is an independently installable platform that provides a consistent way to build, package, run, connect and operate applications across existing operating systems, devices and customer-controlled infrastructure.
 
-1. Kernel and hardware foundation.
-2. Otya Engine.
-3. Otya Runtime and language toolchain.
-4. System services and standard interfaces.
-5. Applications, packages and developer tools.
-6. Otya OS distribution and user experience.
+Otya is not a replacement operating system, kernel, Linux distribution, desktop environment or mobile operating system. It does not own the host boot process, kernel, hardware drivers or native device UI. It runs above supported host operating systems and uses their documented interfaces.
 
-Otya Engine is independently installable. Otya OS is the complete operating environment that includes the engine and additional system components.
+The product is one platform with cooperating layers:
 
-## 2. Kernel and hardware foundation
+1. Otya Engine — portable core and host integration.
+2. Otya Language and Toolchain — .ot compiler, developer tools and package creation.
+3. Otya Runtime — execution of portable packages under capability and resource controls.
+4. Platform Services — optional installation-local identity, storage, secrets, jobs, integrations, observability and recovery.
+5. Modules and Applications — independently versioned projects that use platform contracts.
+6. Console, SDKs and Clients — browser, desktop, mobile and CLI access.
 
-### Initial choice: Linux
+## 2. Operator and installation model
 
-The initial supported target is Linux. The kernel provides low-level mechanisms that an operating environment needs, including process and memory management, scheduling, device drivers, filesystems and networking.
+One installation belongs to one individual or organization and is controlled by that operator. It can manage multiple projects, apps, environments, domains, repositories, teams and workloads.
 
-Otya will not fork or replace the Linux kernel for the first milestone. The project should first prove that its engine and language offer a coherent, useful platform above a supported kernel.
+Each project has its own:
+- Data authority and storage namespace.
+- Application authorization and permissions.
+- Credentials and provider connections.
+- Configuration and deployment lifecycle.
+- Logs, backup policy and recovery procedure.
 
-### Hardware interface
+Sharing a platform service is opt-in and requires an explicit, auditable, project-scoped grant. Separate operators install separate Engine instances. Otya must not depend on a vendor-operated global control plane or mandatory shared customer database.
 
-Otya should expose stable, documented system interfaces instead of requiring every Otya application to call Linux-specific functions directly.
+An installation may run on a personal computer, customer-owned server, private infrastructure or a cloud account controlled by the operator. Local management must remain possible without an Otya-hosted service.
 
-The engine maps those interfaces to the host kernel and supported devices. Hardware-specific code stays in reviewed system components and drivers; ordinary applications receive only the capabilities granted to them.
+## 3. Portability and host adapters
 
-## 3. Otya Engine
+The platform must use stable host and runtime interfaces rather than exposing operating-system-specific behavior to every application.
 
-The engine is the installable platform foundation. Its responsibilities are:
+The Engine is responsible for mapping approved platform interfaces to supported host capabilities: filesystem, networking, process lifecycle, clock, secure storage, notifications and selected device access. Each adapter declares supported versions, permissions, limitations and failure modes.
 
-- Starting, supervising and stopping Otya services.
-- Loading and running Otya packages.
-- Enforcing declared application capabilities and resource budgets.
-- Providing stable filesystem, network, clock, process and device interfaces.
+Target environments include:
+- Linux, Windows and macOS hosts.
+- Android and iOS clients, with local execution only where the OS allows the required capabilities.
+- Web browsers and progressive web applications.
+- Customer-owned servers and supported cloud environments.
+- Remote/phone-first development and administration.
+
+These targets are a compatibility direction, not a support claim. Linux is the first exercised development target because the current Rust implementation and CI use it. Every additional host or device requires platform-specific build pipelines, compatibility tests, security review and real-device or browser verification.
+
+Phone-first use is a product requirement: a user must be able to access the Console, manage projects and use supported developer workflows from a phone without owning a PC. The actual workload can run on the phone, another local device or the operator's remote infrastructure, depending on the target and user choice.
+
+## 4. Otya Engine
+
+The Engine is the portable platform foundation. Its responsibilities include:
+- Loading and supervising platform services and application workloads.
+- Hosting supported Otya runtimes and modules.
+- Enforcing package capability grants and resource budgets.
+- Providing versioned local APIs and service discovery.
 - Managing package installation, verification, update and rollback.
-- Recording useful, privacy-conscious diagnostics.
-- Exposing versioned local system APIs.
-- Providing health checks and recovery paths.
+- Managing configuration and installation lifecycle.
+- Providing diagnostics, health reporting and recovery hooks.
+- Coordinating local or remote deployments through explicit provider adapters.
 
-The engine must remain useful on an existing supported Linux distribution. Installing it must not require replacing the user's operating system.
+The Engine must not assume root/administrator access for ordinary applications. Privileged operations require explicit operator approval and narrowly scoped host integration.
 
-## 4. Otya Language and compiler
+## 5. Otya Language and toolchain
 
-Otya source uses the .ot extension. The language is intended for application code, system automation and eventually selected platform services.
+Otya source uses the .ot extension. The language is intended for application logic, services, modules and automation.
 
-The compiler is responsible for:
+The toolchain will provide:
+- Lexer, parser and source diagnostics.
+- Type checking and module/import validation.
+- Formatter, compiler and build metadata.
+- Test runner and debugging support.
+- Package creation and dependency management.
+- A documented bootstrap path toward eventual self-hosting.
 
-- Lexing and parsing source files.
-- Producing clear source locations and diagnostics.
-- Type checking and validating module imports.
-- Enforcing language safety rules.
-- Compiling supported programs to the initial portable target.
-- Recording compiler and target versions in build metadata.
+Rust is the bootstrap implementation language. Otya applications should not need to be written in Rust. Existing languages should remain usable through stable SDKs, APIs and interop contracts.
 
-The language specification is versioned separately from implementation details. Syntax changes must have compatibility notes and tests.
+The package manifest remains structured configuration (initially otya.toml). A distributable .otpkg archive is proposed, but its binary layout, dependency protocol, signing and trust policy are not stable yet. Not every file needs a .ot extension.
 
-## 5. Runtime and execution model
+## 6. Runtime and execution model
 
-### Initial portable target
+The initial portable module target is WebAssembly, aligned with WASI and the WebAssembly Component Model where practical. Wasmtime is an initial runtime candidate and must be validated against performance, compatibility, host support and security requirements.
 
-The initial application target is WebAssembly. The runtime should align with the WebAssembly Component Model and WASI, so separately compiled modules can use explicitly defined interfaces.
+Applications receive no ambient access to the whole host. A package declares requested capabilities; the operator or user reviews and grants them. The runtime or host adapter enforces the granted access.
 
-Wasmtime is the first runtime candidate because it supports embedding WebAssembly execution, WASI and the Component Model in host applications. It remains an implementation choice that must be validated for Otya's performance, platform and security requirements.
+Capability examples include bounded application data access, declared network scopes, notifications, selected device interfaces and explicitly approved system operations. A manifest request is not an authorization grant.
 
-### Capability-based access
+Resource controls should cover execution time, memory, CPU, concurrency and I/O where the selected runtime and host permit them. A sandbox reduces risk; it does not eliminate vulnerabilities in native extensions, host interfaces, dependencies or the host OS.
 
-Applications receive no ambient access to the whole machine.
+## 7. Shared platform services and provider integrations
 
-A package declares the capabilities it needs. The installer or system administrator reviews and grants those capabilities. The runtime exposes only the approved interfaces.
+Platform services are reusable capabilities, not mandatory global services. Candidate services include:
+- Installation-local users, groups, identity federation and access policy.
+- Project-scoped secret references and encrypted credential storage.
+- Storage adapters and module-owned schema migrations.
+- Jobs, schedules, queues and durable operations.
+- API, webhook, email, notification and provider adapters.
+- Audit logs, metrics, traces, health checks and incident records.
+- Backup, restore, export and migration tools.
 
-Examples of capability categories include:
+Each service must have a versioned contract, clear owner, permission model, data boundary, health check, failure behavior and conformance tests.
 
-- Read or write access to specific application data directories.
-- Network access to declared endpoints or approved network scopes.
-- Notifications.
-- Audio and media devices.
-- Selected system information.
-- User-approved device operations.
+Third-party providers remain external dependencies. Otya cannot guarantee a provider API is legal, available, correct or compatible merely because a connector exists. Provider calls must report unknown outcomes honestly and use idempotency/reconciliation where supported.
 
-The exact capability vocabulary, consent flow and enforcement rules require a separate security specification. A manifest declaration is a request, not automatic authorization.
+## 8. Applications and ecosystem integration
 
-### Resource limits
+Otya applications are independently versioned projects or modules that consume Engine contracts. They do not need to share one codebase or database.
 
-The runtime must support configurable limits for execution time, memory, CPU use, concurrency and I/O where the host runtime permits them. Limits and failures must be observable and testable.
+Existing Otya products keep their current ownership and authorization rules:
+- OEnd remains the existing backend, gateway and service integration layer.
+- OID remains the existing identity and account-security service until an installation-local identity replacement passes compatibility and security review.
+- Opoint remains the authority for its business and financial records.
+- O remains the private AI/owner application.
+- OWeb provides browser experiences through explicit application profiles.
+- OBackup provides recovery services and must prove restore, not only backup capture.
+- OHub remains public developer documentation.
+- Omy Play remains a separate media product outside the consolidated platform.
 
-A sandbox reduces risk; it does not make every program safe. Native extensions, host interfaces, dependencies and the kernel remain part of the threat model.
+Integration must use reviewed, versioned interfaces and reversible migrations. The Engine must not silently become a second identity authority, financial ledger or shared database.
 
-## 6. System APIs and services
+## 9. Interfaces and developer experience
 
-Otya system APIs must be:
+The planned otya CLI should support project creation, validation, build, run, test, formatting, packaging, installation, diagnostics and deployment planning. Actual commands must be documented only after they exist and pass tests.
 
-- Versioned.
-- Documented with inputs, outputs, permissions and failure modes.
-- Backward-compatible within a declared compatibility window.
-- Covered by conformance tests.
-- Explicit about whether an operation is local, remote or provider-dependent.
+The Console and SDKs should provide consistent workflows across browser, desktop and mobile clients. A phone user must be able to manage an installation and use supported development features remotely. The platform must not require a desktop PC for every workflow.
 
-The engine must distinguish a local platform guarantee from an external service result. It must not claim that a third-party API, webhook, payment provider or identity service is functioning merely because a client can be configured.
+## 10. Security and trust boundaries
 
-Provider adapters should report unknown outcomes honestly. Retries must be safe and idempotent where the provider contract allows it.
-
-## 7. Packages and installation
-
-### Package metadata
-
-The proposed package manifest is otya.toml. It identifies the package, version, entry point, runtime target, dependencies and requested capabilities.
-
-The proposed archive extension is .otpkg. Its binary layout, signature rules, compression, content addressing and repository protocol are not stable yet.
-
-### Engine installation
-
-The engine installer should support a minimal install on a supported Linux distribution, validate host compatibility, preserve existing user data, verify downloaded artifacts and provide a documented removal and recovery path.
-
-### Otya OS installation
-
-A later Otya OS image can bundle the supported Linux kernel, boot and system services, Otya Engine, standard library, user experience and selected applications.
-
-An installable engine kit and a bootable Otya OS image are related deliverables, not the same artifact.
-
-## 8. Developer experience
-
-The planned CLI is otya. Its intended commands include:
-
-- otya new — create a project.
-- otya check — parse, type-check and validate a project.
-- otya build — compile it for a supported target.
-- otya run — run a project under the development runtime.
-- otya test — run project tests.
-- otya fmt — format source.
-- otya package — build a distributable package.
-- otya install — install a package or, in a separate documented mode, the engine.
-- otya doctor — diagnose host and engine configuration.
-
-These are planned command names, not currently available commands.
-
-## 9. Security boundaries
-
-The initial threat model must include malicious or compromised packages, dependency substitution, compromised update repositories, hostile input, resource exhaustion, unsafe native extensions and vulnerabilities in the runtime or host kernel.
+The threat model includes malicious packages, dependency substitution, compromised update sources, resource exhaustion, unsafe native extensions, credential leakage, cross-project access and compromised host integrations.
 
 Minimum design requirements:
+- Deny-by-default capabilities.
+- Project and installation isolation.
+- Least-privilege service grants.
+- No root privileges for ordinary workloads.
+- Verified package/update metadata and a reviewed signing model.
+- Encrypted secret storage and redaction of sensitive logs.
+- Explicit approval for privileged or billable production operations.
+- Bounded resource use, safe retries and auditability.
+- Security review and incident response for native components and host adapters.
 
-- Deny-by-default application capabilities.
-- No root privileges for ordinary applications.
-- Verified package and update metadata.
-- Reproducible or independently verifiable build artifacts where practical.
-- Resource limits and bounded logs.
-- Explicit administrator approval for privileged system changes.
-- Security review for native extensions and kernel-facing components.
-- Clear reporting and response procedures for vulnerabilities.
+Do not claim security certification or production readiness until controls are implemented and independently tested.
 
-Do not claim the platform is secure until the relevant controls have been implemented and independently tested.
+## 11. Explicit non-goals
 
-## 10. Existing Otya ecosystem boundary
+Otya is not intended to:
+- Replace Windows, Linux, macOS, Android or iOS.
+- Create a new kernel, bootloader, hardware-driver stack or desktop/mobile OS.
+- Require users to abandon their existing devices or operating systems.
+- Require Otya-owned cloud accounts or a central Otya customer database.
+- Force all applications into one repository, process, database or programming language.
+- Replace existing Otya product databases or identity services before migration evidence exists.
+- Guarantee third-party providers or APIs will always work.
 
-The engine is not a replacement for the existing Otya backend or product databases.
+## 12. Quality and release gates
 
-OEnd, OID and the individual Otya products retain their current ownership and authorization rules. Any future bridge must be a separately documented, versioned integration with least-privilege permissions.
-
-Otya Engine should first work as a standalone platform. Ecosystem integration is an optional layer built on stable public interfaces, not a dependency required to boot or use the engine.
-
-## 11. Quality gates
-
-A component is not considered ready because its source code exists. Each release must include evidence for:
-
-- Unit and integration tests.
-- Compiler and runtime conformance tests.
-- Supported-host and hardware matrix.
-- Security and dependency checks.
-- Installation, update, rollback and uninstall tests.
-- Compatibility tests between engine, runtime, language and package versions.
+Source code or a passing CI run is not enough to call a feature complete. Each release must publish evidence appropriate to its claims:
+- Unit, integration, conformance and negative tests.
+- Supported host/device and browser matrix.
+- Installation, upgrade, rollback, uninstall and recovery tests.
+- Security, dependency and artifact provenance checks.
+- Isolation and authorization tests across projects.
+- Compatibility tests between Engine, compiler, runtime, SDK and package versions.
 - Performance and resource measurements.
-- Recovery documentation and a tested recovery procedure.
-
-The release status must distinguish design-complete, implemented, CI-tested, manually verified and production-deployed.
+- Real-device verification for mobile features.
+- Clear status distinguishing designed, implemented, CI-tested, manually verified and production-deployed.
