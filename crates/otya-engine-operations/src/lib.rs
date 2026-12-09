@@ -447,12 +447,7 @@ impl<'a> OperationQueue<'a> {
 
         let mut transaction = self.storage.begin()?;
         let mut record = load_required(&mut *transaction, &request.scope, &request.id)?;
-        let lease = verify_lease(
-            &record,
-            &request.worker_id,
-            &token_digest,
-            request.now_ms,
-        )?;
+        let lease = verify_lease(&record, &request.worker_id, &token_digest, request.now_ms)?;
 
         transaction.delete(
             STORAGE_NAMESPACE,
@@ -463,8 +458,9 @@ impl<'a> OperationQueue<'a> {
         record.updated_at_ms = request.now_ms;
         record.last_error = Some(request.error);
 
-        if let Some(retry_at_ms) =
-            request.retry_at_ms.filter(|_| record.attempts < record.max_attempts)
+        if let Some(retry_at_ms) = request
+            .retry_at_ms
+            .filter(|_| record.attempts < record.max_attempts)
         {
             record.status = OperationStatus::Queued;
             record.available_at_ms = retry_at_ms;
