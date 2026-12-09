@@ -26,8 +26,8 @@ use otya_engine_storage_sqlite::{SqliteOptions, SqliteStore};
 #[cfg(target_os = "linux")]
 use otya_engine_supervisor::{
     CheckpointStatus, ExecutionGrant, HandlerControl, HandlerFailure, OperationContext,
-    OperationHandler, OperationSupervisor, SupervisorClock, TickOutcome, WorkerLease,
-    WorkerRunner, WorkerRunnerConfig,
+    OperationHandler, OperationSupervisor, SupervisorClock, TickOutcome, WorkerLease, WorkerRunner,
+    WorkerRunnerConfig,
 };
 
 #[cfg(target_os = "linux")]
@@ -201,9 +201,11 @@ fn run(cli: Cli) -> Result<(), String> {
         },
         #[cfg(target_os = "linux")]
         Command::Worker { command } => match command {
-            WorkerCommand::SelfCheck { config, instance, json } => {
-                worker_self_check(config.as_deref(), instance.as_deref(), json)?
-            }
+            WorkerCommand::SelfCheck {
+                config,
+                instance,
+                json,
+            } => worker_self_check(config.as_deref(), instance.as_deref(), json)?
         },
     }
     Ok(())
@@ -541,11 +543,9 @@ impl OperationHandler for StorageHealthHandler {
             }
         }
 
-        self.store
-            .health_check()
-            .map_err(|error| {
-                HandlerFailure::permanent(format!("SQLite health check failed: {error}"))
-            })?;
+        self.store.health_check().map_err(|error| {
+            HandlerFailure::permanent(format!("SQLite health check failed: {error}"))
+        })?;
 
         Ok(serde_json::json!({
             "status": "healthy",
@@ -584,23 +584,27 @@ fn worker_self_check(
     };
     let source = fs::read_to_string(&config_path)
         .map_err(|error| format!("cannot read {}: {error}", config_path.display()))?;
-    let config = parse_config(&source)
-        .map_err(|error| format!("{}: {error}", config_path.display()))?;
+    let config =
+        parse_config(&source).map_err(|error| format!("{}: {error}", config_path.display()))?;
     let validation = config.validate();
     if !validation.is_valid() {
-        return Err(format!("{}: configuration validation failed", config_path.display()));
+        return Err(format!(
+            "{}: configuration validation failed",
+            config_path.display()
+        ));
     }
 
     let (database_path, busy_timeout_ms) = match &config.storage {
-        StorageConfig::Sqlite { path, busy_timeout_ms } => (path, *busy_timeout_ms),
+        StorageConfig::Sqlite {
+            path,
+            busy_timeout_ms,
+        } => (path, *busy_timeout_ms),
         StorageConfig::Memory => {
-            return Err(
-                concat!(
-                    "worker self-check requires persistent SQLite storage; ",
-                    "configure SQLite and run the storage init command first."
-                )
-                .to_owned(),
-            );
+            return Err(concat!(
+                "worker self-check requires persistent SQLite storage; ",
+                "configure SQLite and run the storage init command first."
+            )
+            .to_owned());
         }
     };
 
@@ -661,9 +665,7 @@ fn worker_self_check(
         std::iter::empty::<String>(),
     )
     .map_err(|error| error.to_string())?;
-    let runner = WorkerRunner::new(
-        WorkerRunnerConfig::new(1).map_err(|error| error.to_string())?,
-    );
+    let runner = WorkerRunner::new(WorkerRunnerConfig::new(1).map_err(|error| error.to_string())?);
     let worker_id = format!("otya-cli-{}-0", std::process::id());
     // The queue hashes this fresh 32-byte OS-generated token before persistence.
     let lease_token = random_hex(32)?;
@@ -702,7 +704,10 @@ fn worker_self_check(
                 );
             }
             Err(error) => {
-                return Err(format!("worker {} failed: {error}", worker_result.worker_id()));
+                return Err(format!(
+                    "worker {} failed: {error}",
+                    worker_result.worker_id()
+                ));
             }
             Ok(TickOutcome::Idle)
             | Ok(TickOutcome::Succeeded(_))
@@ -791,7 +796,10 @@ mod worker_tests {
         let result = worker_self_check(Some(&config), None, true);
         let cleanup = fs::remove_dir_all(&directory);
 
-        assert!(cleanup.is_ok(), "temporary test directory should be removed");
+        assert!(
+            cleanup.is_ok(),
+            "temporary test directory should be removed"
+        );
         assert!(
             result.is_ok(),
             "self-check should queue, claim, execute and persist: {result:?}"
