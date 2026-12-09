@@ -9,3 +9,6 @@ description = "Installation-controlled application module registry for Otya Engi
 [dependencies]
 otya-engine-supervisor = { path = "../otya-engine-supervisor" }
 thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
