@@ -42,7 +42,7 @@ Add --instance NAME to each command to operate on a separate local installation.
 
 ## Enforcement
 
-The worker reads the policy associated with the selected configuration file before queueing or executing a health operation. Disabled or unapproved operations are not registered for execution. A module cannot grant itself permission, and the CLI rejects an attempt to grant a capability the compiled module did not request. Configuration entries for modules absent from the current binary may be inventoried, but they are never loaded or executed.
+The worker reads the module policy from the selected Otya installation (the default installation, or the one named by --instance) before queueing or executing a health operation. A custom --config path changes the engine/storage settings but does not redirect module approvals; the operator policy stays with the selected installation. Disabled or unapproved operations are not registered for execution. A module cannot grant itself permission, and the CLI rejects an attempt to grant a capability the compiled module did not request. Configuration entries for modules absent from the current binary may be inventoried, but they are never loaded or executed.
 
 ## Current limits
 
