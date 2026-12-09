@@ -560,9 +560,9 @@ mod tests {
         let config_dir = root.join("config");
         ensure_private_directory("configuration", &config_dir)
             .expect("config directory should be prepared");
-        let path = create_private_file(&config_dir, "modules.toml", b"old = true\\n")
+        let path = create_private_file(&config_dir, "modules.toml", b"old = true\n")
             .expect("initial file should be created");
-        replace_private_file(&config_dir, "modules.toml", b"new = true\\n")
+        replace_private_file(&config_dir, "modules.toml", b"new = true\n")
             .expect("private file should be replaced");
         assert_eq!(fs::read(&path).expect("replacement should be readable"), b"new = true\\n");
         assert_eq!(
