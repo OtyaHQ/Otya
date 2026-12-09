@@ -88,6 +88,7 @@ jobs:
           cargo run -p otya-engine-cli -- modules list --instance ci-worker --json
 
           PUBLISHER_KEY="d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+          cargo run -p otya-engine-cli -- packages ledger --instance ci-worker --json | grep -q '"installed": \\['
           cargo run -p otya-engine-cli -- publishers list --instance ci-worker --json
           PUBLISHER_OUTPUT="$(cargo run -p otya-engine-cli -- publishers trust --public-key "$PUBLISHER_KEY" --instance ci-worker)"
           printf '%s\n' "$PUBLISHER_OUTPUT"
