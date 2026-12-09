@@ -812,7 +812,7 @@ fn save_module_policy(directory: &Path, policy: &ModulePolicyFile) -> Result<Pat
         }
     }
     let serialized = toml::to_string_pretty(policy).map_err(|error| format!("could not serialize module policy: {error}"))?;
-    let contents = format!("# Otya Engine module approvals. Owner-controlled; mode 0600.\\n{serialized}");
+    let contents = format!("# Otya Engine module approvals. Owner-controlled; mode 0600.\n{serialized}");
     otya_engine_core::replace_private_file(directory, MODULE_POLICY_FILE_NAME, contents.as_bytes())
         .map_err(|error| format!("could not atomically save module approvals: {error}"))
 }
@@ -944,6 +944,9 @@ fn worker_self_check(
             config_path.display()
         ));
     }
+    let module_approval = load_health_module_approval(
+        config_path.parent().unwrap_or_else(|| Path::new(".")),
+    )?;
 
     let (database_path, busy_timeout_ms) = match &config.storage {
         StorageConfig::Sqlite {
@@ -999,7 +1002,6 @@ fn worker_self_check(
         return Err("unexpected idempotency replay while creating a fresh self-check".to_owned());
     }
 
-    let module_approval = load_health_module_approval(config_path.parent().unwrap_or_else(|| Path::new(".")))?;
     let mut supervisor = OperationSupervisor::new(store.as_ref());
     let grant = register_local_health_module(&mut supervisor, Arc::clone(&store), module_approval)?;
     let runner = WorkerRunner::new(WorkerRunnerConfig::new(1).map_err(|error| error.to_string())?);
@@ -1122,7 +1124,7 @@ mod worker_tests {
         fs::write(&config, config_text).expect("test config should be written");
         fs::write(
             directory.join(MODULE_POLICY_FILE_NAME),
-            format!("schema_version = 1\\n\\n[modules.{:?}]\\nenabled = true\\ngranted_capabilities = []\\n", HEALTH_MODULE_ID),
+            format!("schema_version = 1\n\n[modules.{:?}]\nenabled = true\ngranted_capabilities = []\n", HEALTH_MODULE_ID),
         )
         .expect("test module policy should explicitly enable the health module");
         let store = SqliteStore::open_with_options(
