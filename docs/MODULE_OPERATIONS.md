@@ -1,0 +1,51 @@
+# Otya Module Operations
+
+## What is managed
+
+The Linux CLI currently includes one compiled module: org.otya.engine.health (Otya Local Health). It exposes the local SQLite health-check operation. This is an initial end-to-end module-management path, not a claim that third-party packages can already be installed or loaded.
+
+Each installation stores its operator decisions in:
+
+- Default instance: $XDG_CONFIG_HOME/otya-engine/modules.toml (falling back to ~/.config/otya-engine/modules.toml).
+- Named instance: $XDG_CONFIG_HOME/otya-engine/instances/NAME/modules.toml (with the same fallback base directory).
+
+The file is separate from otya-engine.toml, uses policy schema version 1, and is owner-only (0600) inside the private configuration directory (0700). A missing file means no modules are enabled. Policy updates use a private temporary file and atomic rename; unsafe existing targets such as symlinks or non-regular files are rejected. The file must not contain API keys or other secrets.
+
+## Operator commands
+
+List what is compiled into this build and what the installation has approved:
+
+```sh
+otya modules list
+```
+
+Enable the first-party health module. Enabling changes only the enabled flag; it grants no capabilities:
+
+```sh
+otya modules enable org.otya.engine.health
+```
+
+Disable it without erasing saved capability decisions:
+
+```sh
+otya modules disable org.otya.engine.health
+```
+
+For future compiled modules that request capabilities, grant or revoke only a capability named in that module's manifest:
+
+```sh
+otya modules grant MODULE_ID --capability mail.send
+otya modules revoke MODULE_ID --capability mail.send
+```
+
+Add --instance NAME to each command to operate on a separate local installation. Add --json to modules list for machine-readable inventory.
+
+## Enforcement
+
+The worker reads the policy associated with the selected configuration file before queueing or executing a health operation. Disabled or unapproved operations are not registered for execution. A module cannot grant itself permission, and the CLI rejects an attempt to grant a capability the compiled module did not request. Configuration entries for modules absent from the current binary may be inventoried, but they are never loaded or executed.
+
+## Current limits
+
+Only statically linked, trusted first-party module code is supported. The registry enforces manifest declarations and operator policy inside the host process; it is not a sandbox. Dynamic native-library or script loading, signatures, package lifecycle, separate-process isolation, WASI, resource quotas and the management API/Console module screen remain future work. Do not load untrusted module code into the engine process.
+
+See [Module Security Model](MODULE_SECURITY_MODEL.md) and [Local Supervisor](LOCAL_SUPERVISOR.md).
