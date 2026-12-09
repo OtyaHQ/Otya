@@ -80,6 +80,18 @@ Only statically linked, trusted first-party module code is currently executable.
 See [Module Security Model](MODULE_SECURITY_MODEL.md) and [Local Supervisor](LOCAL_SUPERVISOR.md).
 
 
+## Signed package verification
+
+Verify a publisher-signed manifest and the exact executable bytes against the selected installation's persisted publisher trust and anti-rollback ledger:
+
+```sh
+otya packages verify --manifest MODULE.otmanifest.toml --executable MODULE_BINARY
+```
+
+Add `--instance NAME` to select a separate installation, or `--json` for machine-readable output. The manifest is strict TOML and capped at 64 KiB; executable hashing is streamed and capped at 512 MiB. Verification fails closed for unknown or revoked publisher keys, invalid signatures, unsupported module API versions, digest mismatches and rollback candidates. It reads the trust store and ledger but does not modify either one.
+
+A successful verification is not an installation approval: the command does not copy files, enable a module, grant capabilities, launch a process or execute code. Third-party module execution remains disabled.
+
 ## Installed package ledger
 
 The Linux installation reserves an owner-only `module-installs.toml` file for durable rollback state. It is loaded with strict schema/record validation, bounded to 128 KiB, rejected if its target is a symlink or non-regular file, and updated through the same atomic private-file replacement primitive used by module policy.
