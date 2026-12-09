@@ -542,6 +542,7 @@ mod tests {
     }
 
     const LEASE_TOKEN: &str = "0123456789abcdef0123456789abcdef";
+    const LEASE_TOKEN_TWO: &str = "abcdef0123456789abcdef0123456789";
 
     fn enqueue(store: &MemoryStore, id: &str, kind: &str) {
         OperationQueue::new(store)
@@ -588,13 +589,21 @@ mod tests {
         }
     }
 
-    fn request<'a>(grant: &'a ExecutionGrant, clock: &'a TestClock) -> TickRequest<'a> {
+    fn request_with_token<'a>(
+        grant: &'a ExecutionGrant,
+        clock: &'a TestClock,
+        lease_token: &'a str,
+    ) -> TickRequest<'a> {
         TickRequest {
             grant,
             worker_id: "worker-one",
-            lease_token: LEASE_TOKEN,
+            lease_token,
             clock,
         }
+    }
+
+    fn request<'a>(grant: &'a ExecutionGrant, clock: &'a TestClock) -> TickRequest<'a> {
+        request_with_token(grant, clock, LEASE_TOKEN)
     }
 
     struct EchoHandler;
@@ -772,6 +781,45 @@ mod tests {
         ));
     }
 
+    struct DelayedRetryHandler {
+        clock: TestClock,
+    }
+
+    impl OperationHandler for DelayedRetryHandler {
+        fn execute(&self, _operation: &OperationContext) -> Result<Value, HandlerFailure> {
+            self.clock.set(250);
+            Err(HandlerFailure::retry_after("delayed transient failure", 5_000))
+        }
+    }
+
+    #[test]
+    fn retry_time_is_based_on_the_handler_failure_timestamp() {
+        let store = MemoryStore::default();
+        enqueue(&store, "job-1", "demo.delayed-retry");
+        let clock = TestClock::new(100);
+
+        let mut supervisor = OperationSupervisor::new(&store);
+        supervisor
+            .register(
+                "demo.delayed-retry",
+                std::iter::empty::<String>(),
+                DelayedRetryHandler {
+                    clock: clock.clone(),
+                },
+            )
+            .expect("handler should register");
+
+        let allowed = grant(&["demo.delayed-retry"], &[]);
+        let outcome = supervisor
+            .tick(request(&allowed, &clock))
+            .expect("failure should schedule a retry");
+
+        let TickOutcome::RetryScheduled(operation) = outcome else {
+            panic!("operation should be queued for retry");
+        };
+        assert_eq!(operation.available_at_ms(), 5_250);
+    }
+
     struct ExpiresFirstRun {
         clock: TestClock,
         calls: AtomicU64,
@@ -820,7 +868,7 @@ mod tests {
 
         clock.set(30_101);
         let recovered = supervisor
-            .tick(request(&allowed, &clock))
+            .tick(request_with_token(&allowed, &clock, LEASE_TOKEN_TWO))
             .expect("expired operation should be recovered and retried");
         assert!(matches!(recovered, TickOutcome::Succeeded(_)));
     }
