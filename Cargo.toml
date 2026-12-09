@@ -4,6 +4,7 @@ members = [
     "crates/otya-engine-cli",
     "crates/otya-engine-storage-sqlite",
     "crates/otya-engine-sdk",
+    "crates/otya-engine-operations",
     "examples/catalog-app",
 ]
 resolver = "3"
@@ -20,6 +21,8 @@ thiserror = "2.0"
 toml = "0.8"
 clap = { version = "4.5", features = ["derive"] }
 rusqlite = { version = "0.39.0", default-features = false }
+sha2 = "0.10"
+subtle = "2.6"
 
 [profile.release]
 opt-level = "s"
