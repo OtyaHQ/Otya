@@ -17,4 +17,4 @@ It intentionally does not:
 - apply namespaces, seccomp, cgroups, rlimits or another OS sandbox;
 - enforce process deadlines or kill/reap unresponsive children.
 
-This crate is not permission to load or run untrusted code. The Linux CLI still runs only the statically linked first-party health module. Read [Module Process Boundary](../../../docs/MODULE_PROCESS_BOUNDARY.md) before using or extending the protocol.
+This crate is not permission to load or run untrusted code. The Linux CLI still runs only the statically linked first-party health module. Read [Module Process Boundary](../../docs/MODULE_PROCESS_BOUNDARY.md) before using or extending the protocol.
