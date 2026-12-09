@@ -54,6 +54,6 @@ Call `ShutdownHandle::request_shutdown()` from the host's signal/termination pat
 
 ## Not included
 
-This component does not start a daemon, spawn threads, expose a listener, authenticate network callers, resolve provider secrets, deploy resources, call external APIs or perform financial/payment actions. It provides the local dispatch and permission-checking layer that a separately reviewed host runtime can later own.
+This component does not start a daemon, expose a listener, authenticate network callers, resolve provider secrets, deploy resources, call external APIs or perform financial/payment actions. The optional batch runner creates only the explicitly bounded standard-library worker threads described above. It provides the local dispatch and permission-checking layer that a separately reviewed host runtime can later own.
 
 It does not merge projects or share data across operator installations. Each installation has its own storage, handler registry, keys and grants.
