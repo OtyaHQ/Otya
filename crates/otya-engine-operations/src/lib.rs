@@ -1191,6 +1191,53 @@ mod tests {
     }
 
     #[test]
+    fn filtered_claim_skips_other_kinds_without_consuming_their_attempts() {
+        let store = MemoryStore::default();
+        let queue = OperationQueue::new(&store);
+
+        queue
+            .enqueue(request("job-catalog", "request-catalog", 3), 10)
+            .expect("catalog operation should enqueue");
+
+        let mut billing = request("job-billing", "request-billing", 3);
+        billing.kind = "billing.reconcile".to_owned();
+        queue
+            .enqueue(billing, 10)
+            .expect("billing operation should enqueue");
+
+        let allowed_kinds = vec!["billing.reconcile".to_owned()];
+        let claimed = queue
+            .claim_next_for_kinds(
+                "project.catalog",
+                "worker-billing",
+                TOKEN_ONE,
+                100,
+                5_000,
+                &allowed_kinds,
+            )
+            .expect("filtered claim should work")
+            .expect("eligible billing work should be claimed");
+
+        assert_eq!(claimed.kind(), "billing.reconcile");
+        assert_eq!(claimed.id(), "job-billing");
+        assert_eq!(claimed.attempts(), 1);
+
+        let untouched = queue
+            .get("project.catalog", "job-catalog")
+            .expect("catalog lookup should work")
+            .expect("catalog operation should exist");
+        assert_eq!(untouched.status(), OperationStatus::Queued);
+        assert_eq!(untouched.attempts(), 0);
+
+        let legacy_worker_claim = queue
+            .claim_next("project.catalog", "worker-catalog", TOKEN_TWO, 101, 5_000)
+            .expect("unfiltered claim should still work")
+            .expect("remaining catalog operation should be claimable");
+        assert_eq!(legacy_worker_claim.kind(), "catalog.rebuild");
+        assert_eq!(legacy_worker_claim.id(), "job-catalog");
+    }
+
+    #[test]
     fn expired_lease_is_reclaimed_and_old_worker_is_fenced_out() {
         let store = MemoryStore::default();
         let queue = OperationQueue::new(&store);
