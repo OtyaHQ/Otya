@@ -1332,10 +1332,12 @@ mod tests {
         assert_eq!(report.skipped_workers(), 0);
         assert!(!report.shutdown_requested());
         assert_eq!(peak.load(Ordering::SeqCst), 2);
-        assert!(report.results().iter().all(|result| matches!(
-            result.outcome(),
-            Ok(TickOutcome::Succeeded(_))
-        )));
+        assert!(
+            report
+                .results()
+                .iter()
+                .all(|result| matches!(result.outcome(), Ok(TickOutcome::Succeeded(_))))
+        );
     }
 
     struct StopDuringHandler {
@@ -1350,7 +1352,10 @@ mod tests {
         ) -> Result<Value, HandlerFailure> {
             self.shutdown.request_shutdown();
             assert_eq!(control.checkpoint()?, CheckpointStatus::ShutdownRequested);
-            Err(HandlerFailure::retry_after("worker is shutting down", 1_000))
+            Err(HandlerFailure::retry_after(
+                "worker is shutting down",
+                1_000,
+            ))
         }
     }
 
