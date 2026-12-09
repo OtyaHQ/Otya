@@ -159,6 +159,18 @@ pub enum PackageError {
     InvalidSignatureLength,
     #[error("publisher signature is invalid")]
     SignatureRejected,
+    #[error("module package container has an invalid magic header")]
+    InvalidContainerMagic,
+    #[error("module package container manifest length is invalid")]
+    InvalidContainerManifestLength,
+    #[error("module package container executable length is invalid")]
+    InvalidContainerExecutableLength,
+    #[error("module package container executable payload is truncated")]
+    TruncatedContainer,
+    #[error("module package container contains bytes after its executable payload")]
+    TrailingContainerData,
+    #[error("module package container manifest is invalid: {0}")]
+    InvalidContainerManifest(String),
     #[error("executable exceeds the {maximum}-byte package limit")]
     ExecutableTooLarge { maximum: u64 },
     #[error("executable bytes do not match the signed manifest digest")]
