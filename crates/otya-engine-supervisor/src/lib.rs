@@ -788,7 +788,10 @@ mod tests {
     impl OperationHandler for DelayedRetryHandler {
         fn execute(&self, _operation: &OperationContext) -> Result<Value, HandlerFailure> {
             self.clock.set(250);
-            Err(HandlerFailure::retry_after("delayed transient failure", 5_000))
+            Err(HandlerFailure::retry_after(
+                "delayed transient failure",
+                5_000,
+            ))
         }
     }
 
