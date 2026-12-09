@@ -425,7 +425,11 @@ pub fn replace_private_file(
         file_name,
     ) {
         let _ = unlinkat(&directory_fd, temporary_name.as_str(), AtFlags::empty());
-        return Err(io_error("atomically publish replacement file", &file_path, error));
+        return Err(io_error(
+            "atomically publish replacement file",
+            &file_path,
+            error,
+        ));
     }
     fsync(&directory_fd)
         .map_err(|error| io_error("sync replacement parent directory", &file_path, error))?;
@@ -564,7 +568,10 @@ mod tests {
             .expect("initial file should be created");
         replace_private_file(&config_dir, "modules.toml", b"new = true\n")
             .expect("private file should be replaced");
-        assert_eq!(fs::read(&path).expect("replacement should be readable"), b"new = true\n");
+        assert_eq!(
+            fs::read(&path).expect("replacement should be readable"),
+            b"new = true\n"
+        );
         assert_eq!(
             fs::metadata(&path).expect("metadata should exist").permissions().mode() & 0o777,
             0o600
