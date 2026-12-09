@@ -153,6 +153,18 @@ pub struct EnqueueOutcome {
     pub inserted: bool,
 }
 
+/// Inputs required to finish a leased operation as failed or schedule a retry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FailureRequest {
+    pub scope: String,
+    pub id: String,
+    pub worker_id: String,
+    pub lease_token: String,
+    pub now_ms: u64,
+    pub error: String,
+    pub retry_at_ms: Option<u64>,
+}
+
 /// Durable operation journal backed by the Engine's storage contract.
 ///
 /// The supplied Storage implementation must provide atomic transactions.
@@ -420,44 +432,45 @@ impl<'a> OperationQueue<'a> {
 
     /// Record a failure. A retry is scheduled only when retry_at_ms is
     /// provided and the operation still has attempts remaining.
-    pub fn fail(
-        &self,
-        scope: &str,
-        id: &str,
-        worker_id: &str,
-        lease_token: &str,
-        now_ms: u64,
-        error: &str,
-        retry_at_ms: Option<u64>,
-    ) -> Result<Operation, OperationError> {
-        validate_scope_and_id(scope, id)?;
-        validate_component("worker ID", worker_id, MAX_WORKER_ID_BYTES, false)?;
-        let token_digest = validate_lease_token(lease_token)?;
-        validate_error(error)?;
+    pub fn fail(&self, request: FailureRequest) -> Result<Operation, OperationError> {
+        validate_scope_and_id(&request.scope, &request.id)?;
+        validate_component("worker ID", &request.worker_id, MAX_WORKER_ID_BYTES, false)?;
+        let token_digest = validate_lease_token(&request.lease_token)?;
+        validate_error(&request.error)?;
 
-        if retry_at_ms.is_some_and(|retry_at| retry_at < now_ms) {
+        if request
+            .retry_at_ms
+            .is_some_and(|retry_at| retry_at < request.now_ms)
+        {
             return Err(OperationError::InvalidField("retry_at_ms"));
         }
 
         let mut transaction = self.storage.begin()?;
-        let mut record = load_required(&mut *transaction, scope, id)?;
-        let lease = verify_lease(&record, worker_id, &token_digest, now_ms)?;
+        let mut record = load_required(&mut *transaction, &request.scope, &request.id)?;
+        let lease = verify_lease(
+            &record,
+            &request.worker_id,
+            &token_digest,
+            request.now_ms,
+        )?;
 
         transaction.delete(
             STORAGE_NAMESPACE,
-            &lease_storage_key(scope, lease.expires_at_ms, id),
+            &lease_storage_key(&request.scope, lease.expires_at_ms, &request.id),
         )?;
 
         record.lease = None;
-        record.updated_at_ms = now_ms;
-        record.last_error = Some(error.to_owned());
+        record.updated_at_ms = request.now_ms;
+        record.last_error = Some(request.error);
 
-        if let Some(retry_at_ms) = retry_at_ms.filter(|_| record.attempts < record.max_attempts) {
+        if let Some(retry_at_ms) =
+            request.retry_at_ms.filter(|_| record.attempts < record.max_attempts)
+        {
             record.status = OperationStatus::Queued;
             record.available_at_ms = retry_at_ms;
             transaction.put(
                 STORAGE_NAMESPACE,
-                &ready_storage_key(scope, retry_at_ms, id),
+                &ready_storage_key(&request.scope, retry_at_ms, &request.id),
                 b"1",
             )?;
         } else {
@@ -1075,15 +1088,15 @@ mod tests {
             .expect("first worker should claim");
 
         let retry = queue
-            .fail(
-                "project.catalog",
-                "job-1",
-                "worker-a",
-                TOKEN_ONE,
-                150,
-                "temporary provider outage",
-                Some(200),
-            )
+            .fail(FailureRequest {
+                scope: "project.catalog".to_owned(),
+                id: "job-1".to_owned(),
+                worker_id: "worker-a".to_owned(),
+                lease_token: TOKEN_ONE.to_owned(),
+                now_ms: 150,
+                error: "temporary provider outage".to_owned(),
+                retry_at_ms: Some(200),
+            })
             .expect("retry should be scheduled");
         assert_eq!(retry.status(), OperationStatus::Queued);
 
@@ -1100,15 +1113,15 @@ mod tests {
             .expect("retry should become available");
 
         let failed = queue
-            .fail(
-                "project.catalog",
-                "job-1",
-                "worker-b",
-                TOKEN_TWO,
-                250,
-                "provider still unavailable",
-                Some(300),
-            )
+            .fail(FailureRequest {
+                scope: "project.catalog".to_owned(),
+                id: "job-1".to_owned(),
+                worker_id: "worker-b".to_owned(),
+                lease_token: TOKEN_TWO.to_owned(),
+                now_ms: 250,
+                error: "provider still unavailable".to_owned(),
+                retry_at_ms: Some(300),
+            })
             .expect("exhausted operation should become terminal");
         assert_eq!(failed.status(), OperationStatus::Failed);
         assert_eq!(failed.attempts(), 2);
