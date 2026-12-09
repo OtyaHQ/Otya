@@ -6,16 +6,15 @@
 
 The supervisor connects the durable operation journal to explicitly registered local handlers. It is transport-neutral and uses the existing operator-owned storage contract through the operations crate.
 
-One call to `OperationSupervisor::tick` processes at most one due operation:
+One call to `OperationSupervisor::tick` processes at most one eligible due operation:
 
 1. The trusted host supplies the project scope, worker identity, time and a fresh lease token.
-2. The supervisor claims one due operation in that scope.
-3. The supervisor checks that the project grant allows the operation kind.
-4. It checks that a handler is registered and that the grant contains every capability required by that handler.
-5. It calls the registered handler with a bounded, immutable operation context.
-6. It records the handler result, or stores a sanitized failure and an optional bounded retry time.
+2. The supervisor computes the eligible operation kinds from the intersection of the project grant, explicitly registered handlers and each handler's required capabilities.
+3. The queue selects the earliest due operation from those eligible kinds only.
+4. The supervisor calls the matching handler with a bounded, immutable operation context.
+5. It records the handler result, or stores a sanitized failure and an optional bounded retry time.
 
-Missing handlers and denied permissions fail closed. They are recorded as rejected operations rather than executed.
+A denied kind, missing handler or missing capability is not claimed. The operation remains queued, does not consume an attempt, and remains available to another worker that has the correct handler and grant. The queue maintains kind-specific ready indexes transactionally so unrelated job kinds do not block eligible work.
 
 ## Trust boundary
 
@@ -31,9 +30,11 @@ Handler registrations are installation-local code configuration. An untrusted ap
 
 ## Execution and retries
 
-Handlers implement `OperationHandler` and return a JSON value or a typed failure. Required capabilities are attached at registration and checked for every claimed operation. Retry delays requested by a handler are clamped to the supervisor's configured maximum; the journal enforces each operation's maximum attempt count.
+Handlers implement `OperationHandler` and return a JSON value or a typed failure. Required capabilities are attached at registration and included in the eligibility calculation before a claim is made. Retry delays requested by a handler are clamped to the supervisor's configured maximum; the journal enforces each operation's maximum attempt count.
 
-The first API is synchronous and intended for bounded handler calls. A handler that runs longer than its lease can lose the lease; completion after expiry is rejected. Long-running handlers, heartbeat renewal, cooperative cancellation, graceful process shutdown, parallel worker pools and a managed service loop are follow-on work.
+The journal writes a per-kind ready index alongside the ordinary time-ordered ready index. Enqueue, claim, retry, cancellation and expired-lease recovery update these indexes in the same storage transaction. This keeps a restricted worker from repeatedly claiming and discarding unrelated work.
+
+The first API is synchronous and intended for bounded handler calls. A handler that runs longer than its lease can lose the lease; completion after expiry is rejected. Long-running handlers, heartbeat renewal during handler execution, cooperative cancellation, graceful process shutdown, parallel worker pools and a managed service loop are follow-on work. The current queue and supervisor changes remain experimental; before a stable release that supports persisted operation data, any upgrade path for stores created by earlier experimental builds must backfill the new per-kind ready index.
 
 A process can stop after an external system accepts an action but before the operation journal records success. This supervisor therefore does not promise exactly-once external side effects. Handlers must use downstream idempotency and reconciliation where supported.
 
