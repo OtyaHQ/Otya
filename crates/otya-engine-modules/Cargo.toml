@@ -1,0 +1,11 @@
+[package]
+name = "otya-engine-modules"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Installation-controlled application module registry for Otya Engine"
+
+[dependencies]
+otya-engine-supervisor = { path = "../otya-engine-supervisor" }
+thiserror.workspace = true
