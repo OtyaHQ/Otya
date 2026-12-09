@@ -1158,11 +1158,17 @@ mod worker_tests {
             database.display().to_string()
         );
         fs::write(&config, config_text).expect("test config should be written");
-        fs::write(
-            directory.join(MODULE_POLICY_FILE_NAME),
-            format!("schema_version = 1\n\n[modules.{:?}]\nenabled = true\ngranted_capabilities = []\n", HEALTH_MODULE_ID),
-        )
-        .expect("test module policy should explicitly enable the health module");
+        let instance = format!("worker-test-{suffix}");
+        let paths = discover_engine_paths_for(Some(&instance)).expect("test instance paths should resolve");
+        otya_engine_core::prepare_engine_config_directory(&paths)
+            .expect("test instance config directory should be private");
+        let mut policy = ModulePolicyFile::default();
+        policy.modules.insert(
+            HEALTH_MODULE_ID.to_owned(),
+            ModuleApprovalRecord { enabled: true, granted_capabilities: Vec::new() },
+        );
+        save_module_policy(&paths.config_dir, &policy)
+            .expect("test module policy should be saved for this instance");
         let store = SqliteStore::open_with_options(
             &database,
             SqliteOptions {
@@ -1172,9 +1178,14 @@ mod worker_tests {
         .expect("test SQLite database should initialize");
         drop(store);
 
-        let result = worker_self_check(Some(&config), None, true);
+        let result = worker_self_check(Some(&config), Some(&instance), true);
+        let cleanup_instance = fs::remove_dir_all(&paths.config_dir);
         let cleanup = fs::remove_dir_all(&directory);
 
+        assert!(
+            cleanup_instance.is_ok(),
+            "temporary instance config directory should be removed"
+        );
         assert!(
             cleanup.is_ok(),
             "temporary test directory should be removed"
