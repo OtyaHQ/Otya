@@ -564,7 +564,7 @@ mod tests {
             .expect("initial file should be created");
         replace_private_file(&config_dir, "modules.toml", b"new = true\n")
             .expect("private file should be replaced");
-        assert_eq!(fs::read(&path).expect("replacement should be readable"), b"new = true\\n");
+        assert_eq!(fs::read(&path).expect("replacement should be readable"), b"new = true\n");
         assert_eq!(
             fs::metadata(&path).expect("metadata should exist").permissions().mode() & 0o777,
             0o600
