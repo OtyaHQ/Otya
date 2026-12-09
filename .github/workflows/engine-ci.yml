@@ -89,6 +89,37 @@ jobs:
 
           PUBLISHER_KEY="d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
           cargo run -p otya-engine-cli -- packages ledger --instance ci-worker --initialize --json | grep -Fq '"installed": ['
+          VERIFY_MANIFEST="${RUNNER_TEMP}/otya-untrusted-module.toml"
+          VERIFY_EXECUTABLE="${RUNNER_TEMP}/otya-untrusted-module.bin"
+          VERIFY_LOG="${RUNNER_TEMP}/otya-package-verification.log"
+          printf 'untrusted test executable\\n' > "$VERIFY_EXECUTABLE"
+          python3 - "$VERIFY_MANIFEST" <<'PY'
+          import sys
+          from pathlib import Path
+          manifest = """[manifest]
+          format_version = 1
+          module_id = "org.otya.ci.package"
+          name = "CI Untrusted Package"
+          module_version = "1.0.0"
+          release_sequence = 1
+          module_api_version = 1
+          executable_sha256 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+          [[manifest.operations]]
+          kind = "org.otya.ci.package.run"
+          required_capabilities = []
+
+          signing_key_id = "ed25519:0000000000000000000000000000000000000000000000000000000000000000"
+          signature = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+          """
+          Path(sys.argv[1]).write_text(manifest, encoding="utf-8")
+          PY
+          if cargo run -p otya-engine-cli -- packages verify --manifest "$VERIFY_MANIFEST" --executable "$VERIFY_EXECUTABLE" --instance ci-worker >"$VERIFY_LOG" 2>&1; then
+            echo "package verification unexpectedly trusted an unknown publisher" >&2
+            cat "$VERIFY_LOG"
+            exit 1
+          fi
+          grep -Fq "publisher key is not trusted" "$VERIFY_LOG"
           cargo run -p otya-engine-cli -- publishers list --instance ci-worker --json
           PUBLISHER_OUTPUT="$(cargo run -p otya-engine-cli -- publishers trust --public-key "$PUBLISHER_KEY" --instance ci-worker)"
           printf '%s\n' "$PUBLISHER_OUTPUT"
