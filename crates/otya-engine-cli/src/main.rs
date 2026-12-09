@@ -37,7 +37,7 @@ use otya_engine_modules::{
 };
 
 #[cfg(target_os = "linux")]
-use otya_engine_module_package::{TrustStore, TrustedPublisherRecord, publisher_key_id};
+use otya_engine_module_package::{TrustStore, TrustedPublisherRecord};
 
 #[cfg(target_os = "linux")]
 use std::{
