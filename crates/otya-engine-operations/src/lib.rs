@@ -3,8 +3,9 @@
 //! Durable, installation-local operations for Otya Engine.
 //!
 //! This crate provides a storage-backed operation journal with idempotent
-//! enqueue, time-ordered claiming, expiring worker leases, retries and
-//! terminal states. It deliberately does not spawn workers or execute jobs.
+//! enqueue, time-ordered and kind-filtered claiming, expiring worker leases,
+//! retries and terminal states. It deliberately does not spawn workers or
+//! execute jobs.
 //! A trusted host supervisor supplies the clock and cryptographically random
 //! lease tokens, then invokes application handlers.
 //!
@@ -12,8 +13,9 @@
 //! operation payload. Store a reference to an operator-controlled secret
 //! instead. The lease token is hashed before it is persisted.
 
-use otya_engine_core::{MAX_STORAGE_SCAN_LIMIT, Storage, StorageError, StorageTransaction};
 use std::collections::BTreeSet;
+
+use otya_engine_core::{MAX_STORAGE_SCAN_LIMIT, Storage, StorageError, StorageTransaction};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -1333,6 +1335,43 @@ mod tests {
     }
 
     #[test]
+    fn expired_filtered_claim_is_recovered_into_its_kind_index() {
+        let store = MemoryStore::default();
+        let queue = OperationQueue::new(&store);
+        queue
+            .enqueue(request("job-1", "request-1", 3), 10)
+            .expect("enqueue should work");
+
+        let allowed_kinds = vec!["catalog.rebuild".to_owned()];
+        let first = queue
+            .claim_next_for_kinds(
+                "project.catalog",
+                "worker-a",
+                TOKEN_ONE,
+                100,
+                1_000,
+                &allowed_kinds,
+            )
+            .expect("first filtered claim should work")
+            .expect("first worker should claim the operation");
+        assert_eq!(first.attempts(), 1);
+
+        let recovered = queue
+            .claim_next_for_kinds(
+                "project.catalog",
+                "worker-b",
+                TOKEN_TWO,
+                1_100,
+                1_000,
+                &allowed_kinds,
+            )
+            .expect("expired lease should be recovered")
+            .expect("recovered work should be visible to a filtered worker");
+        assert_eq!(recovered.attempts(), 2);
+        assert_eq!(recovered.lease_worker_id(), Some("worker-b"));
+    }
+
+    #[test]
     fn queued_operation_can_be_cancelled_before_a_worker_claims_it() {
         let store = MemoryStore::default();
         let queue = OperationQueue::new(&store);
@@ -1349,6 +1388,19 @@ mod tests {
             queue
                 .claim_next("project.catalog", "worker-a", TOKEN_ONE, 30, 5_000)
                 .expect("claim should work"),
+            None
+        );
+        assert_eq!(
+            queue
+                .claim_next_for_kinds(
+                    "project.catalog",
+                    "worker-a",
+                    TOKEN_ONE,
+                    30,
+                    5_000,
+                    &["catalog.rebuild".to_owned()],
+                )
+                .expect("filtered claim should work"),
             None
         );
     }
