@@ -386,6 +386,18 @@ impl InstallLedger {
             .map(|record| record.release_sequence)
     }
 
+    /// Validate persisted ledger state before it is used for package decisions.
+    pub fn validate_state(&self) -> Result<(), PackageError> {
+        self.validate()
+    }
+
+    /// Enumerate installed module IDs and their accepted publisher release sequences.
+    pub fn installed_modules(&self) -> impl Iterator<Item = (&str, u64)> {
+        self.installed
+            .iter()
+            .map(|(module_id, record)| (module_id.as_str(), record.release_sequence))
+    }
+
     fn validate(&self) -> Result<(), PackageError> {
         if self.schema_version != 1 {
             return Err(PackageError::UnsupportedLedgerVersion);
