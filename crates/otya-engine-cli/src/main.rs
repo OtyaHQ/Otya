@@ -1290,6 +1290,15 @@ fn package_install(
         return Ok(());
     }
 
+    ledger
+        .record_verified(&verified)
+        .map_err(|error| format!("verified module cannot be added to rollback ledger: {error}"))?;
+    let ledger_preview = toml::to_string_pretty(&ledger)
+        .map_err(|error| format!("cannot preflight rollback ledger update: {error}"))?;
+    if ledger_preview.len() as u64 > MAX_INSTALL_LEDGER_FILE_BYTES {
+        return Err("rollback ledger would exceed the 128 KiB safety limit; no version was published".to_owned());
+    }
+
     let manifest_digest = encode_hex(verified.manifest_sha256());
     let executable_digest = encode_hex(&verified.manifest().executable_sha256);
     otya_engine_core::sync_private_directory(&stage_dir)
@@ -1313,14 +1322,6 @@ fn package_install(
     })?;
     stage_guard.mark_published();
 
-    ledger
-        .record_verified(&verified)
-        .map_err(|error| {
-            format!(
-                "module files were published at {} but rollback ledger update was refused: {error}",
-                final_dir.display()
-            )
-        })?;
     let ledger_path = save_install_ledger(&paths.config_dir, &ledger).map_err(|error| {
         format!(
             "module files were published at {}, but the rollback ledger could not be committed: {error}; the module is not registered as installed",
