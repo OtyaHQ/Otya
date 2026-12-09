@@ -404,8 +404,9 @@ fn open_verified_private_directory(path: &Path) -> Result<(OwnedFd, bool, bool),
                 };
 
                 if created {
-                    fsync(&current)
-                        .map_err(|error| io_error("sync newly created directory parent", path, error))?;
+                    fsync(&current).map_err(|error| {
+                        io_error("sync newly created directory parent", path, error)
+                    })?;
                 }
 
                 let metadata =
