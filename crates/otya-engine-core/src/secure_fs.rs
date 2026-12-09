@@ -257,9 +257,20 @@ pub fn publish_private_subdirectory(
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC | OFlags::NOFOLLOW,
         Mode::empty(),
     )
-    .map_err(|error| io_error("open staging directory for publication", &staging_path, error))?;
-    let metadata = fstat(&staging_fd)
-        .map_err(|error| io_error("inspect staging directory for publication", &staging_path, error))?;
+    .map_err(|error| {
+        io_error(
+            "open staging directory for publication",
+            &staging_path,
+            error,
+        )
+    })?;
+    let metadata = fstat(&staging_fd).map_err(|error| {
+        io_error(
+            "inspect staging directory for publication",
+            &staging_path,
+            error,
+        )
+    })?;
     if metadata.st_mode & 0o170000 != 0o040000 {
         return Err(SecureFsError::Io {
             operation: "validate staging directory type",
