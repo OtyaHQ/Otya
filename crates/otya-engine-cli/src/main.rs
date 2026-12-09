@@ -438,7 +438,7 @@ fn run(cli: Cli) -> Result<(), String> {
                 file,
                 instance,
                 json,
-            } => package_install(&file, instance.as_deref(), json)?
+            } => package_install(&file, instance.as_deref(), json)?,
             PackageCommand::Verify {
                 manifest,
                 executable,
