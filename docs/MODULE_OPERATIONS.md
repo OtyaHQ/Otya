@@ -87,8 +87,8 @@ The Linux installation reserves an owner-only `module-installs.toml` file for du
 Inspect the ledger without changing it:
 
 ```sh
-otya packages ledger
+otya packages ledger --initialize
 otya packages ledger --json
 ```
 
-The inventory is currently expected to be empty because third-party package installation is not yet implemented. A package that merely passes signature verification is not considered installed and must not advance the rollback ledger. The future installer must write a ledger entry only after it has safely staged, verified, committed and made the executable available at its final protected path. Until then, no third-party module is launchable.
+Use `--initialize` to create an empty ledger if none exists; this never overwrites an existing file. The inventory is currently expected to be empty because third-party package installation is not yet implemented. A package that merely passes signature verification is not considered installed and must not advance the rollback ledger. The future installer must write a ledger entry only after it has safely staged, verified, committed and made the executable available at its final protected path. Until then, no third-party module is launchable.
