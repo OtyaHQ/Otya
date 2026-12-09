@@ -250,6 +250,9 @@ enum PackageCommand {
     Ledger {
         #[arg(long, value_name = "NAME")]
         instance: Option<String>,
+        /// Create an empty ledger if none exists; never overwrites an existing ledger.
+        #[arg(long)]
+        initialize: bool,
         #[arg(long)]
         json: bool,
     },
@@ -408,9 +411,11 @@ fn run(cli: Cli) -> Result<(), String> {
         },
         #[cfg(target_os = "linux")]
         Command::Packages { command } => match command {
-            PackageCommand::Ledger { instance, json } => {
-                package_ledger_list(instance.as_deref(), json)?
-            }
+            PackageCommand::Ledger {
+                instance,
+                initialize,
+                json,
+            } => package_ledger_list(instance.as_deref(), initialize, json)?
         },
         #[cfg(target_os = "linux")]
         Command::Publishers { command } => match command {
@@ -1063,8 +1068,18 @@ fn save_install_ledger(directory: &Path, ledger: &InstallLedger) -> Result<PathB
 }
 
 #[cfg(target_os = "linux")]
-fn package_ledger_list(instance: Option<&str>, json: bool) -> Result<(), String> {
+fn package_ledger_list(
+    instance: Option<&str>,
+    initialize: bool,
+    json: bool,
+) -> Result<(), String> {
     let paths = discover_engine_paths_for(instance).map_err(|error| error.to_string())?;
+    let ledger_path = paths.config_dir.join(INSTALL_LEDGER_FILE_NAME);
+    if initialize && !ledger_path.exists() {
+        otya_engine_core::prepare_engine_config_directory(&paths)
+            .map_err(|error| format!("cannot prepare private package ledger directory: {error}"))?;
+        save_install_ledger(&paths.config_dir, &InstallLedger::new())?;
+    }
     let ledger = load_install_ledger(&paths.config_dir)?;
     let installed = ledger
         .installed_modules()
@@ -1081,7 +1096,7 @@ fn package_ledger_list(instance: Option<&str>, json: bool) -> Result<(), String>
             "{}",
             serde_json::to_string_pretty(&serde_json::json!({
                 "instance": paths.instance,
-                "file": paths.config_dir.join(INSTALL_LEDGER_FILE_NAME),
+                "file": ledger_path,
                 "installed": installed
             }))
             .map_err(|error| error.to_string())?
