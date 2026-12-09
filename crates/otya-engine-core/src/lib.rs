@@ -36,9 +36,10 @@ pub use storage::{
 
 #[cfg(target_os = "linux")]
 pub use secure_fs::{
-    PreparedDirectory, PreparedFile, SecureFsError, create_private_file,
-    prepare_engine_config_directory, prepare_engine_directories, prepare_private_file,
-    replace_private_file,
+    PreparedDirectory, PreparedFile, SecureFsError, create_private_executable_file,
+    create_private_file, create_private_subdirectory, prepare_engine_config_directory,
+    prepare_engine_directories, prepare_private_directory, prepare_private_file,
+    publish_private_subdirectory, replace_private_file, seal_private_executable_file,
 };
 
 /// Version of the configuration schema understood by this core release.
