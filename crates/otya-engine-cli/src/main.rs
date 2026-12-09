@@ -1253,9 +1253,13 @@ fn package_install(
 
     staged_executable
         .seek(SeekFrom::Start(0))
-        .map_err(|error| format!("cannot rewind staged module executable for verification: {error}"))?;
-    let verified = verify_package(&package, &mut staged_executable, &trust, &ledger)
-        .map_err(|error| format!("module package verification failed; nothing was published: {error}"))?;
+        .map_err(|error| {
+            format!("cannot rewind staged module executable for verification: {error}")
+        })?;
+    let verified =
+        verify_package(&package, &mut staged_executable, &trust, &ledger).map_err(|error| {
+            format!("module package verification failed; nothing was published: {error}")
+        })?;
     if verified.manifest().module_api_version != MODULE_API_VERSION {
         return Err("module API compatibility changed during package verification".to_owned());
     }
