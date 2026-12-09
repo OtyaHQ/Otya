@@ -205,7 +205,7 @@ fn run(cli: Cli) -> Result<(), String> {
                 config,
                 instance,
                 json,
-            } => worker_self_check(config.as_deref(), instance.as_deref(), json)?
+            } => worker_self_check(config.as_deref(), instance.as_deref(), json)?,
         },
     }
     Ok(())
