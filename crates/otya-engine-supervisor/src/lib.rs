@@ -447,8 +447,8 @@ mod tests {
     use std::{
         collections::BTreeMap,
         sync::{
-            atomic::{AtomicU64, Ordering},
             Arc, Mutex, MutexGuard,
+            atomic::{AtomicU64, Ordering},
         },
     };
 
@@ -836,6 +836,7 @@ mod tests {
             .expect("handler should register");
 
         let allowed = grant(&["demo.echo"], &[]);
+        let clock = TestClock::new(100);
         assert_eq!(
             supervisor.tick(request(&allowed, &clock)).unwrap(),
             TickOutcome::Succeeded(
