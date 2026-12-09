@@ -46,6 +46,6 @@ The worker reads the module policy from the selected Otya installation (the defa
 
 ## Current limits
 
-Only statically linked, trusted first-party module code is supported. The registry enforces manifest declarations and operator policy inside the host process; it is not a sandbox. Dynamic native-library or script loading, signatures, package lifecycle, separate-process isolation, WASI, resource quotas and the management API/Console module screen remain future work. Do not load untrusted module code into the engine process.
+Only statically linked, trusted first-party module code is currently executable. The experimental otya-engine-module-protocol crate now defines bounded IPC framing and launch authentication for a future child process, but there is no third-party process launcher or OS sandbox yet. The registry and protocol are not sandboxes. Dynamic native-library or script loading, package signatures, secure secret handoff, process isolation, OS resource limits, WASI and the management API/Console module screen remain future work. Do not load untrusted module code into the engine process. See [Module Process Boundary](MODULE_PROCESS_BOUNDARY.md).
 
 See [Module Security Model](MODULE_SECURITY_MODEL.md) and [Local Supervisor](LOCAL_SUPERVISOR.md).
