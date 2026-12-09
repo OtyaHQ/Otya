@@ -978,7 +978,10 @@ mod package_container_tests {
     fn reads_exact_single_payload_container() {
         let bytes = container(b"module-bytes");
         let mut archive = read_package_container(Cursor::new(bytes)).expect("parse package");
-        assert_eq!(archive.package().manifest.module_id, "org.otya.examples.container");
+        assert_eq!(
+            archive.package().manifest.module_id,
+            "org.otya.examples.container"
+        );
         let mut payload = Vec::new();
         archive
             .executable_mut()
