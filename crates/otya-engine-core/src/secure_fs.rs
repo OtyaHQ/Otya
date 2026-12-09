@@ -103,6 +103,15 @@ pub fn prepare_private_directory(path: &Path) -> Result<PreparedDirectory, Secur
     ensure_private_directory("private package directory", path)
 }
 
+/// Durably sync the entries of one verified private directory.
+pub fn sync_private_directory(path: &Path) -> Result<(), SecureFsError> {
+    if geteuid().is_root() {
+        return Err(SecureFsError::RunningAsRoot);
+    }
+    let (directory_fd, _, _) = open_verified_private_directory(path)?;
+    fsync(&directory_fd).map_err(|error| io_error("sync private directory entries", path, error))
+}
+
 /// Exclusively create one private child directory without following symlinks.
 pub fn create_private_subdirectory(
     parent: &Path,
