@@ -96,7 +96,10 @@ jobs:
           python3 - "$VERIFY_MANIFEST" <<'PY'
           import sys
           from pathlib import Path
-          manifest = """[manifest]
+          manifest = """signing_key_id = "ed25519:0000000000000000000000000000000000000000000000000000000000000000"
+          signature = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+          [manifest]
           format_version = 1
           module_id = "org.otya.ci.package"
           name = "CI Untrusted Package"
@@ -108,9 +111,6 @@ jobs:
           [[manifest.operations]]
           kind = "org.otya.ci.package.run"
           required_capabilities = []
-
-          signing_key_id = "ed25519:0000000000000000000000000000000000000000000000000000000000000000"
-          signature = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
           """
           Path(sys.argv[1]).write_text(manifest, encoding="utf-8")
           PY
