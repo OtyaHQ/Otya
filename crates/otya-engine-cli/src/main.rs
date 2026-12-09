@@ -1092,6 +1092,35 @@ fn worker_self_check(
 }
 
 #[cfg(all(test, target_os = "linux"))]
+mod module_policy_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn module_approvals_persist_and_remain_owner_only() {
+        if geteuid().is_root() { return; }
+        let nonce = random_hex(8).expect("OS randomness should be available");
+        let directory = std::env::temp_dir().join(format!("otya-module-policy-{nonce}"));
+        fs::create_dir(&directory).expect("test directory should be created");
+        let mut policy = ModulePolicyFile::default();
+        policy.modules.insert(HEALTH_MODULE_ID.to_owned(), ModuleApprovalRecord { enabled: true, granted_capabilities: Vec::new() });
+        let path = save_module_policy(&directory, &policy).expect("policy should save atomically");
+        let loaded = load_module_policy(&directory).expect("policy should reload");
+        assert!(loaded.modules.get(HEALTH_MODULE_ID).expect("health approval").enabled);
+        assert_eq!(fs::metadata(&path).expect("policy metadata").permissions().mode() & 0o777, 0o600);
+        fs::remove_dir_all(directory).expect("test directory should be removed");
+    }
+
+    #[test]
+    fn module_policy_rejects_capabilities_not_requested_by_manifest() {
+        let mut policy = ModulePolicyFile::default();
+        policy.modules.insert(HEALTH_MODULE_ID.to_owned(), ModuleApprovalRecord { enabled: true, granted_capabilities: vec!["payments.transfer".to_owned()] });
+        let error = save_module_policy(Path::new("/tmp"), &policy).expect_err("unrequested capability must be rejected before writing");
+        assert!(error.contains("unrequested capability"));
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
 mod worker_tests {
     use super::*;
 
