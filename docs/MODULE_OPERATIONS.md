@@ -80,6 +80,30 @@ Only statically linked, trusted first-party module code is currently executable.
 See [Module Security Model](MODULE_SECURITY_MODEL.md) and [Local Supervisor](LOCAL_SUPERVISOR.md).
 
 
+## Otya package container and installation
+
+The `.otpkg` v1 container is intentionally not a general archive. It contains exactly one executable payload and no file paths, symlinks, hardlinks or nested entries:
+
+1. Eight-byte magic: `OTYAPKG1`.
+2. Four-byte big-endian signed-manifest length (1–65536 bytes).
+3. Eight-byte big-endian executable length (1–512 MiB).
+4. The strict TOML `SignedModulePackage` manifest envelope.
+5. Exactly the declared executable bytes; trailing bytes are rejected.
+
+Install with:
+
+```sh
+otya packages install --file MODULE.otpkg
+```
+
+Add `--instance NAME` for another local installation, or `--json` for machine-readable output. The installer holds a per-installation lock, reads the selected installation's publisher trust and rollback ledger, and rejects unknown/revoked keys, invalid signatures, digest mismatches, rollback candidates and unsupported module API versions.
+
+Files are staged beneath the installation's private data directory. The executable starts as mode 0600 (not executable), is verified from the same open file descriptor, then sealed to mode 0500. The signed manifest remains mode 0600. Otya syncs staged data, atomically publishes an immutable release directory, and only then atomically records the release in `module-installs.toml`. A package is reported as installed only after the ledger commit. Reinstalling the identical recorded release is idempotent.
+
+**Installation is not execution approval.** The command reports `launchable: false`. It does not enable the module, grant capabilities, start it or load it into the engine. No third-party module can execute in this build.
+
+Crash boundary: failures during an ordinary install remove the private staging directory. A machine/process crash may leave an unregistered `.staging-*` directory; a crash after version-directory publication but before ledger replacement may leave an orphaned immutable version directory. The ledger is ordered so it never intentionally points to a version that has not been published, but automatic orphan recovery/garbage collection is not implemented yet. Do not manually mark or launch such a directory as installed.
+
 ## Signed package verification
 
 Verify a publisher-signed manifest and the exact executable bytes against the selected installation's persisted publisher trust and anti-rollback ledger:
