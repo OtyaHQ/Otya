@@ -18,7 +18,7 @@ The host sends an authentication challenge containing the protocol version, modu
 
 The per-launch secret must be delivered through a protected inherited descriptor or equivalent private launch channel. It must never be placed in command-line arguments, environment variables, package metadata, logs or ordinary configuration. The protocol crate does not implement that descriptor handoff; the future launcher must.
 
-The HMAC proves possession of the per-launch secret. It does not prove that the child executable is the approved package. The launcher must verify a signed package and bind the verified package's canonical manifest digest before creating the child. Package signatures, trusted publisher roots, revocation and anti-rollback are not implemented by this protocol crate.
+The HMAC proves possession of the per-launch secret and that the child code has checked the challenged module ID and manifest digest against its own expected identity. It does not prove that the child executable is the approved package. The launcher must verify a signed package and bind the verified package's canonical manifest digest before creating the child. Package signatures, trusted publisher roots, revocation and anti-rollback are not implemented by this protocol crate.
 
 ## Message and resource limits
 
@@ -30,6 +30,7 @@ Messages are length-prefixed with a 4-byte big-endian length followed by one JSO
 - Maximum operation kind: 128 bytes.
 - Maximum failure code: 80 bytes.
 - Protocol version 1 permits one invocation in flight per session.
+- The host session accepts only operation kinds explicitly supplied from the approved manifest, and each kind must be namespaced below the module ID.
 - Every heartbeat, result and failure must carry the active request ID. Stale, unsolicited or mismatched responses are rejected.
 - Unknown JSON fields, malformed identifiers, empty frames and truncated frames are rejected.
 
