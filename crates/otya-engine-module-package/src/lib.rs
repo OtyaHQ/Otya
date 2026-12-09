@@ -612,7 +612,8 @@ mod tests {
         .expect("package verifies");
 
         assert_eq!(verified.manifest().module_id, MODULE_ID);
-        assert_eq!(verified.manifest().executable_sha256, Sha256::digest(executable).as_slice());
+        let expected_digest: [u8; 32] = Sha256::digest(executable).into();
+        assert_eq!(verified.manifest().executable_sha256, expected_digest);
         assert_eq!(verified.signing_key_id(), package.signing_key_id);
     }
 
