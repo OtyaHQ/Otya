@@ -1056,7 +1056,7 @@ fn save_install_ledger(directory: &Path, ledger: &InstallLedger) -> Result<PathB
         return Err("refusing to save install ledger larger than 128 KiB".to_owned());
     }
     let contents = format!(
-        "# Otya installed module release ledger. Owner-controlled; mode 0600.\\n{serialized}"
+        "# Otya installed module release ledger. Owner-controlled; mode 0600.\n{serialized}"
     );
     otya_engine_core::replace_private_file(
         directory,
