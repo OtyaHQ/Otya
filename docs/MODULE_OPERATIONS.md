@@ -78,3 +78,17 @@ The worker reads the module policy from the selected Otya installation (the defa
 Only statically linked, trusted first-party module code is currently executable. The experimental otya-engine-module-package crate verifies signed canonical manifests and executable digests; the Linux CLI can persist publisher trust roots per installation. The otya-engine-module-protocol crate defines bounded IPC framing and launch authentication for a future child process. There is still no third-party package installer, process launcher or OS sandbox. Publisher trust does not grant module approval. Dynamic native-library or script loading, durable installation-ledger integration, safe package extraction, protected secret handoff, process isolation, OS resource limits, WASI and the management API/Console module screen remain future work. Do not load untrusted module code into the engine process. See [Module Process Boundary](MODULE_PROCESS_BOUNDARY.md).
 
 See [Module Security Model](MODULE_SECURITY_MODEL.md) and [Local Supervisor](LOCAL_SUPERVISOR.md).
+
+
+## Installed package ledger
+
+The Linux installation reserves an owner-only `module-installs.toml` file for durable rollback state. It is loaded with strict schema/record validation, bounded to 128 KiB, rejected if its target is a symlink or non-regular file, and updated through the same atomic private-file replacement primitive used by module policy.
+
+Inspect the ledger without changing it:
+
+```sh
+otya packages ledger
+otya packages ledger --json
+```
+
+The inventory is currently expected to be empty because third-party package installation is not yet implemented. A package that merely passes signature verification is not considered installed and must not advance the rollback ledger. The future installer must write a ledger entry only after it has safely staged, verified, committed and made the executable available at its final protected path. Until then, no third-party module is launchable.
