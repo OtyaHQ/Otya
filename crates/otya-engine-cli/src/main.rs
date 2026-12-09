@@ -257,9 +257,11 @@ fn run(cli: Cli) -> Result<(), String> {
                 instance,
                 json,
             } => worker_self_check(config.as_deref(), instance.as_deref(), json)?,
-            WorkerCommand::EnqueueHealthCheck { config, instance, json } => {
-                enqueue_health_check(config.as_deref(), instance.as_deref(), json)?
-            }
+            WorkerCommand::EnqueueHealthCheck {
+                config,
+                instance,
+                json,
+            } => enqueue_health_check(config.as_deref(), instance.as_deref(), json)?,
             WorkerCommand::Run {
                 config,
                 instance,
@@ -275,12 +277,8 @@ fn run(cli: Cli) -> Result<(), String> {
                 once,
                 json,
             )?,
-            WorkerCommand::Status { instance, json } => {
-                worker_status(instance.as_deref(), json)?
-            }
-            WorkerCommand::Stop { instance, json } => {
-                worker_stop(instance.as_deref(), json)?
-            }
+            WorkerCommand::Status { instance, json } => worker_status(instance.as_deref(), json)?,
+            WorkerCommand::Stop { instance, json } => worker_stop(instance.as_deref(), json)?,
         },
     }
     Ok(())
@@ -883,7 +881,6 @@ mod worker_tests {
     }
 }
 
-
 #[cfg(target_os = "linux")]
 const WORKER_LOCK_FILE: &str = "worker.lock";
 #[cfg(target_os = "linux")]
@@ -920,7 +917,10 @@ impl Drop for WorkerStatusGuard {
 }
 
 #[cfg(target_os = "linux")]
-fn worker_config_path(config_file: Option<&Path>, instance: Option<&str>) -> Result<PathBuf, String> {
+fn worker_config_path(
+    config_file: Option<&Path>,
+    instance: Option<&str>,
+) -> Result<PathBuf, String> {
     match config_file {
         Some(path) => Ok(path.to_path_buf()),
         None => Ok(discover_engine_paths_for(instance)
@@ -934,10 +934,12 @@ fn worker_config_path(config_file: Option<&Path>, instance: Option<&str>) -> Res
 fn load_worker_config(file: &Path) -> Result<otya_engine_core::EngineConfig, String> {
     let source = fs::read_to_string(file)
         .map_err(|error| format!("cannot read {}: {error}", file.display()))?;
-    let config =
-        parse_config(&source).map_err(|error| format!("{}: {error}", file.display()))?;
+    let config = parse_config(&source).map_err(|error| format!("{}: {error}", file.display()))?;
     if !config.validate().is_valid() {
-        return Err(format!("{}: configuration validation failed", file.display()));
+        return Err(format!(
+            "{}: configuration validation failed",
+            file.display()
+        ));
     }
     Ok(config)
 }
@@ -945,7 +947,10 @@ fn load_worker_config(file: &Path) -> Result<otya_engine_core::EngineConfig, Str
 #[cfg(target_os = "linux")]
 fn open_worker_store(config: &otya_engine_core::EngineConfig) -> Result<Arc<SqliteStore>, String> {
     let (path, busy_timeout_ms) = match &config.storage {
-        StorageConfig::Sqlite { path, busy_timeout_ms } => (path, *busy_timeout_ms),
+        StorageConfig::Sqlite {
+            path,
+            busy_timeout_ms,
+        } => (path, *busy_timeout_ms),
         StorageConfig::Memory => {
             return Err(
                 "the local worker requires file-backed SQLite storage; select SQLite and initialize it first."
@@ -1019,14 +1024,25 @@ fn acquire_worker_lock(state_dir: &Path) -> Result<File, String> {
         OFlags::RDWR | OFlags::CREATE | OFlags::CLOEXEC | OFlags::NOFOLLOW,
         Mode::from_raw_mode(0o600),
     )
-    .map_err(|error| format!("cannot open private worker lock {}: {error}", path.display()))?;
+    .map_err(|error| {
+        format!(
+            "cannot open private worker lock {}: {error}",
+            path.display()
+        )
+    })?;
     let metadata = fstat(&fd)
         .map_err(|error| format!("cannot inspect worker lock {}: {error}", path.display()))?;
     if metadata.st_mode & 0o170000 != 0o100000 {
-        return Err(format!("worker lock {} is not a regular file", path.display()));
+        return Err(format!(
+            "worker lock {} is not a regular file",
+            path.display()
+        ));
     }
     if u64::from(metadata.st_uid) != geteuid().as_raw() as u64 {
-        return Err(format!("worker lock {} is not owned by this operator", path.display()));
+        return Err(format!(
+            "worker lock {} is not owned by this operator",
+            path.display()
+        ));
     }
     fchmod(&fd, Mode::from_raw_mode(0o600))
         .map_err(|error| format!("cannot secure worker lock {}: {error}", path.display()))?;
@@ -1044,7 +1060,11 @@ fn acquire_worker_lock(state_dir: &Path) -> Result<File, String> {
 #[cfg(target_os = "linux")]
 fn parse_proc_stat_start_ticks(stat: &str) -> Option<u64> {
     let close = stat.rfind(')')?;
-    stat.get(close + 1..)?.split_whitespace().nth(19)?.parse().ok()
+    stat.get(close + 1..)?
+        .split_whitespace()
+        .nth(19)?
+        .parse()
+        .ok()
 }
 
 #[cfg(target_os = "linux")]
@@ -1079,8 +1099,8 @@ fn read_worker_status(state_dir: &Path) -> Result<Option<WorkerStatusRecord>, St
     }
     otya_engine_core::prepare_private_file(state_dir, WORKER_STATUS_FILE)
         .map_err(|error| format!("worker status file is not safe: {error}"))?;
-    let source = fs::read_to_string(&path)
-        .map_err(|error| format!("cannot read worker status: {error}"))?;
+    let source =
+        fs::read_to_string(&path).map_err(|error| format!("cannot read worker status: {error}"))?;
     let status = serde_json::from_str(&source)
         .map_err(|error| format!("worker status is invalid: {error}"))?;
     Ok(Some(status))
@@ -1092,7 +1112,10 @@ fn worker_status(instance: Option<&str>, json: bool) -> Result<(), String> {
     let Some(record) = read_worker_status(&paths.state_dir)? else {
         let output = serde_json::json!({"status":"stopped","instance":paths.instance});
         if json {
-            println!("{}", serde_json::to_string_pretty(&output).map_err(|error| error.to_string())?);
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&output).map_err(|error| error.to_string())?
+            );
         } else {
             println!("Otya worker: stopped");
         }
@@ -1136,7 +1159,10 @@ fn worker_stop(instance: Option<&str>, json: bool) -> Result<(), String> {
     let Some(record) = read_worker_status(&paths.state_dir)? else {
         let output = serde_json::json!({"status":"stopped"});
         if json {
-            println!("{}", serde_json::to_string_pretty(&output).map_err(|error| error.to_string())?);
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&output).map_err(|error| error.to_string())?
+            );
         } else {
             println!("Otya worker is already stopped.");
         }
@@ -1145,7 +1171,10 @@ fn worker_stop(instance: Option<&str>, json: bool) -> Result<(), String> {
     if process_start_ticks(record.pid) != Some(record.process_start_ticks) {
         let output = serde_json::json!({"status":"stale_record","stop_requested":false});
         if json {
-            println!("{}", serde_json::to_string_pretty(&output).map_err(|error| error.to_string())?);
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&output).map_err(|error| error.to_string())?
+            );
         } else {
             println!("The worker is not running; its status record is stale.");
         }
@@ -1169,7 +1198,10 @@ fn worker_stop(instance: Option<&str>, json: bool) -> Result<(), String> {
                 .map_err(|error| format!("could not encode stop result: {error}"))?
         );
     } else {
-        println!("Graceful shutdown requested for Otya worker pid {}", record.pid);
+        println!(
+            "Graceful shutdown requested for Otya worker pid {}",
+            record.pid
+        );
     }
     Ok(())
 }
@@ -1305,8 +1337,12 @@ fn worker_run(
         status.last_poll_at_ms = clock.now_ms();
         for result in batch.results() {
             match result.outcome() {
-                Ok(TickOutcome::Succeeded(_)) => status.succeeded = status.succeeded.saturating_add(1),
-                Ok(TickOutcome::RetryScheduled(_)) => status.retried = status.retried.saturating_add(1),
+                Ok(TickOutcome::Succeeded(_)) => {
+                    status.succeeded = status.succeeded.saturating_add(1)
+                }
+                Ok(TickOutcome::RetryScheduled(_)) => {
+                    status.retried = status.retried.saturating_add(1)
+                }
                 Ok(TickOutcome::Failed(_)) => status.failed = status.failed.saturating_add(1),
                 Ok(TickOutcome::Idle | TickOutcome::ShutdownRequested) => {}
                 Err(error) => {
@@ -1384,10 +1420,8 @@ mod service_tests {
     #[test]
     fn worker_lock_is_exclusive_and_released_when_file_closes() {
         let suffix = random_hex(8).expect("random suffix should be available");
-        let directory = std::env::temp_dir().join(format!(
-            "otya-worker-lock-{}-{suffix}",
-            std::process::id()
-        ));
+        let directory =
+            std::env::temp_dir().join(format!("otya-worker-lock-{}-{suffix}", std::process::id()));
         fs::create_dir(&directory).expect("temporary directory should be created");
 
         let first = acquire_worker_lock(&directory).expect("first lock should succeed");
@@ -1396,7 +1430,8 @@ mod service_tests {
             "a second lock must not start another worker"
         );
         drop(first);
-        let second = acquire_worker_lock(&directory).expect("lock should be available after release");
+        let second =
+            acquire_worker_lock(&directory).expect("lock should be available after release");
         drop(second);
 
         fs::remove_dir_all(&directory).expect("temporary directory should be removed");
