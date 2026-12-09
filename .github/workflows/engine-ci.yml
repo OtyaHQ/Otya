@@ -85,6 +85,20 @@ jobs:
           test "$(stat -c '%a' "$STORAGE_DB_PATH")" = "600"
 
           cargo run -p otya-engine-cli -- paths --instance ci-worker --create --json
+          cargo run -p otya-engine-cli -- modules list --instance ci-worker --json
+          if cargo run -p otya-engine-cli -- worker enqueue-health-check --config "$STORAGE_CONFIG" --instance ci-worker --json; then
+            echo "worker unexpectedly accepted a disabled module" >&2
+            exit 1
+          fi
+          if cargo run -p otya-engine-cli -- modules grant org.otya.engine.health --capability payments.transfer --instance ci-worker; then
+            echo "module unexpectedly accepted an unrequested capability" >&2
+            exit 1
+          fi
+          cargo run -p otya-engine-cli -- modules enable org.otya.engine.health --instance ci-worker
+          MODULE_POLICY="${XDG_CONFIG_HOME:-$HOME/.config}/otya-engine/instances/ci-worker/modules.toml"
+          test -f "$MODULE_POLICY"
+          test "$(stat -c '%a' "$MODULE_POLICY")" = "600"
+          cargo run -p otya-engine-cli -- modules list --instance ci-worker --json
           cargo run -p otya-engine-cli -- worker enqueue-health-check --config "$STORAGE_CONFIG" --instance ci-worker --json
           cargo run -p otya-engine-cli -- worker run --config "$STORAGE_CONFIG" --instance ci-worker --once --json
           cargo run -p otya-engine-cli -- worker status --instance ci-worker --json
