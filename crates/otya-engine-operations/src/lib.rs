@@ -596,12 +596,7 @@ impl<'a> OperationQueue<'a> {
             )?;
             transaction.put(
                 STORAGE_NAMESPACE,
-                &ready_kind_storage_key(
-                    &request.scope,
-                    &record.kind,
-                    retry_at_ms,
-                    &request.id,
-                ),
+                &ready_kind_storage_key(&request.scope, &record.kind, retry_at_ms, &request.id),
                 b"1",
             )?;
         } else {
@@ -814,12 +809,7 @@ fn kind_ready_index_prefix(scope: &str, kind: &str) -> Vec<u8> {
     format!("{READY_KIND_PREFIX}{scope}/{kind}/").into_bytes()
 }
 
-fn ready_kind_storage_key(
-    scope: &str,
-    kind: &str,
-    available_at_ms: u64,
-    id: &str,
-) -> Vec<u8> {
+fn ready_kind_storage_key(scope: &str, kind: &str, available_at_ms: u64, id: &str) -> Vec<u8> {
     format!("{READY_KIND_PREFIX}{scope}/{kind}/{available_at_ms:020}/{id}").into_bytes()
 }
 
