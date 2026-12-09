@@ -464,9 +464,12 @@ fn valid_dns_segment(segment: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
-    use otya_engine_supervisor::{HandlerControl, HandlerFailure, OperationContext};
     use super::*;
+    use otya_engine_supervisor::{HandlerControl, HandlerFailure, OperationContext};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
 
     const MODULE_ID: &str = "org.otya.tests.mail";
     const SEND_KIND: &str = "org.otya.tests.mail.send";
@@ -488,17 +491,26 @@ mod tests {
 
     struct TestHandler;
     impl OperationHandler for TestHandler {
-        fn execute(&self, _operation: &OperationContext, _control: &mut HandlerControl<'_, '_>)
-            -> Result<serde_json::Value, HandlerFailure>
-        {
+        fn execute(
+            &self,
+            _operation: &OperationContext,
+            _control: &mut HandlerControl<'_, '_>,
+        ) -> Result<serde_json::Value, HandlerFailure> {
             Ok(serde_json::json!({"ok":true}))
         }
     }
 
-    struct TestModule { calls: Arc<AtomicUsize> }
+    struct TestModule {
+        calls: Arc<AtomicUsize>,
+    }
     impl OperationModule for TestModule {
-        fn manifest(&self) -> &'static ModuleManifest { &MANIFEST }
-        fn register_handlers(&self, registrar: &mut ModuleHandlerRegistrar<'_>) -> Result<(), ModuleError> {
+        fn manifest(&self) -> &'static ModuleManifest {
+            &MANIFEST
+        }
+        fn register_handlers(
+            &self,
+            registrar: &mut ModuleHandlerRegistrar<'_>,
+        ) -> Result<(), ModuleError> {
             self.calls.fetch_add(1, Ordering::SeqCst);
             registrar.register(SEND_KIND, TestHandler)?;
             registrar.register(READ_KIND, TestHandler)?;
@@ -515,8 +527,14 @@ mod tests {
     fn operator_approval_filters_operations_by_required_capabilities() {
         let calls = Arc::new(AtomicUsize::new(0));
         let mut registry = ModuleRegistry::new();
-        registry.register_module(TestModule { calls: Arc::clone(&calls) },
-            approval(true, &[READ_CAPABILITY])).expect("module should register");
+        registry
+            .register_module(
+                TestModule {
+                    calls: Arc::clone(&calls),
+                },
+                approval(true, &[READ_CAPABILITY]),
+            )
+            .expect("module should register");
         let grant = registry.execution_grant_for(MODULE_ID).expect("grant");
         assert_eq!(grant.scope(), "module.org.otya.tests.mail");
         assert!(grant.allows_kind(READ_KIND));
@@ -535,8 +553,14 @@ mod tests {
     fn disabled_module_does_not_register_handlers_or_receive_a_grant() {
         let calls = Arc::new(AtomicUsize::new(0));
         let mut registry = ModuleRegistry::new();
-        registry.register_module(TestModule { calls: Arc::clone(&calls) },
-            approval(false, &[READ_CAPABILITY])).expect("disabled module");
+        registry
+            .register_module(
+                TestModule {
+                    calls: Arc::clone(&calls),
+                },
+                approval(false, &[READ_CAPABILITY]),
+            )
+            .expect("disabled module");
         let grant = registry.execution_grant_for(MODULE_ID).expect("grant");
         assert!(!grant.allows_kind(READ_KIND));
         assert!(!grant.has_capability(READ_CAPABILITY));
@@ -547,10 +571,14 @@ mod tests {
     #[test]
     fn operator_cannot_add_unrequested_capabilities() {
         let mut registry = ModuleRegistry::new();
-        let error = registry.register_module(
-            TestModule { calls: Arc::new(AtomicUsize::new(0)) },
-            approval(true, &["payments.transfer"]),
-        ).expect_err("unrequested capability");
+        let error = registry
+            .register_module(
+                TestModule {
+                    calls: Arc::new(AtomicUsize::new(0)),
+                },
+                approval(true, &["payments.transfer"]),
+            )
+            .expect_err("unrequested capability");
         assert!(matches!(error, ModuleError::UnrequestedCapability(_)));
     }
 
@@ -558,15 +586,23 @@ mod tests {
     fn module_cannot_register_an_undeclared_operation() {
         struct BadModule;
         impl OperationModule for BadModule {
-            fn manifest(&self) -> &'static ModuleManifest { &MANIFEST }
-            fn register_handlers(&self, registrar: &mut ModuleHandlerRegistrar<'_>) -> Result<(), ModuleError> {
+            fn manifest(&self) -> &'static ModuleManifest {
+                &MANIFEST
+            }
+            fn register_handlers(
+                &self,
+                registrar: &mut ModuleHandlerRegistrar<'_>,
+            ) -> Result<(), ModuleError> {
                 registrar.register("org.otya.tests.mail.admin", TestHandler)?;
                 Ok(())
             }
         }
         let mut registry = ModuleRegistry::new();
-        let error = registry.register_module(BadModule,
-            approval(true, &[READ_CAPABILITY, SEND_CAPABILITY]))
+        let error = registry
+            .register_module(
+                BadModule,
+                approval(true, &[READ_CAPABILITY, SEND_CAPABILITY]),
+            )
             .expect_err("undeclared operation");
         assert!(matches!(error, ModuleError::UndeclaredOperation(_)));
     }
@@ -575,15 +611,23 @@ mod tests {
     fn enabled_module_must_bind_every_declared_operation() {
         struct PartialModule;
         impl OperationModule for PartialModule {
-            fn manifest(&self) -> &'static ModuleManifest { &MANIFEST }
-            fn register_handlers(&self, registrar: &mut ModuleHandlerRegistrar<'_>) -> Result<(), ModuleError> {
+            fn manifest(&self) -> &'static ModuleManifest {
+                &MANIFEST
+            }
+            fn register_handlers(
+                &self,
+                registrar: &mut ModuleHandlerRegistrar<'_>,
+            ) -> Result<(), ModuleError> {
                 registrar.register(SEND_KIND, TestHandler)?;
                 Ok(())
             }
         }
         let mut registry = ModuleRegistry::new();
-        let error = registry.register_module(PartialModule,
-            approval(true, &[READ_CAPABILITY, SEND_CAPABILITY]))
+        let error = registry
+            .register_module(
+                PartialModule,
+                approval(true, &[READ_CAPABILITY, SEND_CAPABILITY]),
+            )
             .expect_err("missing handler");
         assert!(matches!(error, ModuleError::MissingOperationHandler(_)));
     }
@@ -593,8 +637,13 @@ mod tests {
         let wrong = OperatorModuleApproval::new("org.otya.tests.other", true, [READ_CAPABILITY])
             .expect("valid other module ID");
         let mut registry = ModuleRegistry::new();
-        let error = registry.register_module(
-            TestModule { calls: Arc::new(AtomicUsize::new(0)) }, wrong)
+        let error = registry
+            .register_module(
+                TestModule {
+                    calls: Arc::new(AtomicUsize::new(0)),
+                },
+                wrong,
+            )
             .expect_err("wrong module ID");
         assert!(matches!(error, ModuleError::ApprovalForDifferentModule));
     }
