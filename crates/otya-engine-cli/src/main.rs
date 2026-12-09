@@ -622,7 +622,9 @@ fn worker_self_check(
 
     let clock = SystemClock;
     let now_ms = clock.now_ms();
+    // Obtain both OS-random values before writing a new operation to the journal.
     let operation_suffix = random_hex(16)?;
+    let lease_token = random_hex(32)?;
     let operation_id = format!("health-{operation_suffix}");
     let idempotency_key = format!("health-check-{operation_suffix}");
     let queue = OperationQueue::new(store.as_ref());
@@ -668,7 +670,6 @@ fn worker_self_check(
     let runner = WorkerRunner::new(WorkerRunnerConfig::new(1).map_err(|error| error.to_string())?);
     let worker_id = format!("otya-cli-{}-0", std::process::id());
     // The queue hashes this fresh 32-byte OS-generated token before persistence.
-    let lease_token = random_hex(32)?;
     let workers = [WorkerLease {
         worker_id: &worker_id,
         lease_token: &lease_token,
