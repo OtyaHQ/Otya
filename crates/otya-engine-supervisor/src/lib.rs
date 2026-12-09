@@ -587,27 +587,42 @@ impl<'a> OperationSupervisor<'a> {
         C: IntoIterator,
         C::Item: Into<String>,
     {
-        let kind = kind.into();
-        validate_identifier("operation kind", &kind)?;
+        self.register_boxed_many(std::iter::once((
+            kind.into(),
+            required_capabilities.into_iter().map(Into::into).collect(),
+            Box::new(handler) as Box<dyn OperationHandler>,
+        )))
+    }
 
-        let mut required = BTreeSet::new();
-        for capability in required_capabilities {
-            let capability = capability.into();
-            validate_identifier("required capability", &capability)?;
-            required.insert(capability);
-        }
+    /// Register a batch atomically. The complete set is validated before the
+    /// supervisor changes, preventing partial module handler installation.
+    pub fn register_boxed_many<I>(
+        &mut self,
+        registrations: I,
+    ) -> Result<(), SupervisorError>
+    where
+        I: IntoIterator<Item = (String, Vec<String>, Box<dyn OperationHandler>)>,
+    {
+        let mut pending = BTreeMap::new();
+        for (kind, capabilities, handler) in registrations {
+            validate_identifier("operation kind", &kind)?;
+            if self.handlers.contains_key(&kind) || pending.contains_key(&kind) {
+                return Err(SupervisorError::DuplicateHandler);
+            }
 
-        if self.handlers.contains_key(&kind) {
-            return Err(SupervisorError::DuplicateHandler);
-        }
+            let mut required = BTreeSet::new();
+            for capability in capabilities {
+                validate_identifier("required capability", &capability)?;
+                required.insert(capability);
+            }
 
-        self.handlers.insert(
-            kind,
-            HandlerEntry {
+            pending.insert(kind, HandlerEntry {
                 required_capabilities: required,
-                handler: Box::new(handler),
-            },
-        );
+                handler,
+            });
+        }
+
+        self.handlers.append(&mut pending);
         Ok(())
     }
 
