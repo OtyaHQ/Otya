@@ -48,12 +48,16 @@ A process can stop after an external system accepts an action but before the ope
 
 The host creates a runner with `WorkerRunnerConfig::new(max_concurrency)`, obtains a `ShutdownHandle`, and calls `run_batch` with up to that many `WorkerLease` entries. The runner launches at most the configured number of scoped OS threads and returns one `WorkerResult` per started slot. Duplicate worker IDs and duplicate lease tokens are rejected.
 
-A batch is deliberately finite: each slot claims at most one operation. A host may call another batch while shutdown has not been requested, but it must provide fresh lease tokens for the next invocations. There is no internal infinite loop, scheduler, network listener or required async runtime.
+A batch is deliberately finite: each slot claims at most one operation. A host may call another batch while shutdown has not been requested, but it must provide fresh lease tokens for the next invocations. There is no internal infinite loop, scheduler, network listener or required async runtime. The Linux CLI currently exposes only a one-shot SQLite health-check path through this runner; persistent service lifecycle management is not yet implemented.
 
 Call `ShutdownHandle::request_shutdown()` from the host's signal/termination path. Existing handlers should observe `HandlerControl::checkpoint()`, complete cleanup and return a retryable failure when work should be resumed by another worker. The runner joins its in-flight threads before returning; it does not kill them.
 
+## CLI integration
+
+On Linux, the command `otya worker self-check` exercises the real journal-to-handler path once. It requires an existing file-backed SQLite configuration and database, writes one local health-check operation to the durable journal, constructs a fixed host-owned grant for only `engine.health_check` in the `engine.local` scope, creates a fresh 32-byte OS-random lease token, and executes one bounded batch. The built-in handler performs a SQLite health check and returns a persisted result. The command does not expose grant construction to application input or register arbitrary application handlers. It is a diagnostic integration, not a general-purpose application worker service.
+
 ## Not included
 
-This component does not start a daemon, expose a listener, authenticate network callers, resolve provider secrets, deploy resources, call external APIs or perform financial/payment actions. The optional batch runner creates only the explicitly bounded standard-library worker threads described above. It provides the local dispatch and permission-checking layer that a separately reviewed host runtime can later own.
+This component does not start a long-running daemon, install OS service units, expose a listener, authenticate network callers, resolve provider secrets, deploy resources, call external APIs or perform financial/payment actions. The optional batch runner creates only the explicitly bounded standard-library worker threads described above. It provides the local dispatch and permission-checking layer that a separately reviewed host runtime can later own.
 
 It does not merge projects or share data across operator installations. Each installation has its own storage, handler registry, keys and grants.

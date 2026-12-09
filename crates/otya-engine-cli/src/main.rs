@@ -18,10 +18,25 @@ use otya_engine_core::{DEFAULT_CONFIG_FILE_NAME, starter_config_toml};
 use otya_engine_core::Storage;
 
 #[cfg(target_os = "linux")]
+use otya_engine_operations::{EnqueueRequest, OperationQueue};
+
+#[cfg(target_os = "linux")]
 use otya_engine_storage_sqlite::{SqliteOptions, SqliteStore};
 
 #[cfg(target_os = "linux")]
-use std::time::Duration;
+use otya_engine_supervisor::{
+    CheckpointStatus, ExecutionGrant, HandlerControl, HandlerFailure, OperationContext,
+    OperationHandler, OperationSupervisor, SupervisorClock, TickOutcome, WorkerLease,
+    WorkerRunner, WorkerRunnerConfig,
+};
+
+#[cfg(target_os = "linux")]
+use std::{
+    fs::File,
+    io::Read,
+    sync::Arc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -67,6 +82,12 @@ enum Command {
         #[command(subcommand)]
         command: StorageCommand,
     },
+    /// Run an explicit local worker diagnostic through the durable operation journal.
+    #[cfg(target_os = "linux")]
+    Worker {
+        #[command(subcommand)]
+        command: WorkerCommand,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -82,6 +103,23 @@ enum StorageCommand {
     Check {
         #[arg(long, value_name = "FILE")]
         config: PathBuf,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Subcommand)]
+enum WorkerCommand {
+    /// Enqueue and execute one SQLite health check using the local supervisor.
+    SelfCheck {
+        /// Use a specific validated engine configuration file (defaults to this installation's config).
+        #[arg(long, value_name = "FILE")]
+        config: Option<PathBuf>,
+        /// Use a separate local installation namespace.
+        #[arg(long, value_name = "NAME")]
+        instance: Option<String>,
+        /// Print machine-readable JSON.
         #[arg(long)]
         json: bool,
     },
@@ -161,6 +199,12 @@ fn run(cli: Cli) -> Result<(), String> {
             StorageCommand::Init { config, json } => storage_action(&config, true, json)?,
             StorageCommand::Check { config, json } => storage_action(&config, false, json)?,
         },
+        #[cfg(target_os = "linux")]
+        Command::Worker { command } => match command {
+            WorkerCommand::SelfCheck { config, instance, json } => {
+                worker_self_check(config.as_deref(), instance.as_deref(), json)?
+            }
+        },
     }
     Ok(())
 }
@@ -202,10 +246,9 @@ fn doctor_report() -> DoctorReport {
                 detail: format!("{} / {}", std::env::consts::OS, std::env::consts::ARCH),
             },
             DoctorCheck {
-                name: "service",
-                status: "not_implemented",
-                detail: "The optional local service is not part of this initial CLI milestone."
-                    .to_owned(),
+                name: "linux_worker",
+                status: "partial",
+                detail: "A one-shot SQLite-backed worker self-check is available; persistent service lifecycle management is not yet implemented.".to_owned(),
             },
         ],
     }
@@ -454,6 +497,296 @@ fn storage_action(file: &Path, initialize: bool, json: bool) -> Result<(), Strin
                 Err("the secure SQLite adapter is currently supported on Linux only".to_owned())
             }
         }
+    }
+}
+
+
+#[cfg(target_os = "linux")]
+const LOCAL_SELF_CHECK_SCOPE: &str = "engine.local";
+#[cfg(target_os = "linux")]
+const LOCAL_SELF_CHECK_KIND: &str = "engine.health_check";
+
+#[cfg(target_os = "linux")]
+struct SystemClock;
+
+#[cfg(target_os = "linux")]
+impl SupervisorClock for SystemClock {
+    fn now_ms(&self) -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis()
+            .min(u64::MAX as u128) as u64
+    }
+}
+
+#[cfg(target_os = "linux")]
+struct StorageHealthHandler {
+    store: Arc<SqliteStore>,
+}
+
+#[cfg(target_os = "linux")]
+impl OperationHandler for StorageHealthHandler {
+    fn execute(
+        &self,
+        _operation: &OperationContext,
+        control: &mut HandlerControl<'_, '_>,
+    ) -> Result<serde_json::Value, HandlerFailure> {
+        match control.checkpoint()? {
+            CheckpointStatus::Continue => {}
+            CheckpointStatus::ShutdownRequested => {
+                return Err(HandlerFailure::retry_after(
+                    "local worker shutdown requested before health check",
+                    1_000,
+                ));
+            }
+        }
+
+        self.store
+            .health_check()
+            .map_err(|error| HandlerFailure::permanent(format!("SQLite health check failed: {error}")))?;
+
+        Ok(serde_json::json!({
+            "status": "healthy",
+            "check": "sqlite_storage"
+        }))
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn random_hex(byte_count: usize) -> Result<String, String> {
+    let mut bytes = vec![0_u8; byte_count];
+    File::open("/dev/urandom")
+        .and_then(|mut source| source.read_exact(&mut bytes))
+        .map_err(|error| format!("cannot obtain operating-system randomness: {error}"))?;
+
+    let mut output = String::with_capacity(byte_count.saturating_mul(2));
+    for byte in bytes {
+        output.push(char::from(b"0123456789abcdef"[(byte >> 4) as usize]));
+        output.push(char::from(b"0123456789abcdef"[(byte & 0x0f) as usize]));
+    }
+    Ok(output)
+}
+
+#[cfg(target_os = "linux")]
+fn worker_self_check(
+    config_file: Option<&Path>,
+    instance: Option<&str>,
+    json: bool,
+) -> Result<(), String> {
+    let config_path = match config_file {
+        Some(file) => file.to_path_buf(),
+        None => discover_engine_paths_for(instance)
+            .map_err(|error| error.to_string())?
+            .config_dir
+            .join(DEFAULT_CONFIG_FILE_NAME),
+    };
+    let source = fs::read_to_string(&config_path)
+        .map_err(|error| format!("cannot read {}: {error}", config_path.display()))?;
+    let config = parse_config(&source)
+        .map_err(|error| format!("{}: {error}", config_path.display()))?;
+    let validation = config.validate();
+    if !validation.is_valid() {
+        return Err(format!("{}: configuration validation failed", config_path.display()));
+    }
+
+    let (database_path, busy_timeout_ms) = match &config.storage {
+        StorageConfig::Sqlite { path, busy_timeout_ms } => (path, *busy_timeout_ms),
+        StorageConfig::Memory => {
+            return Err(
+                "worker self-check requires persistent SQLite storage; configure SQLite and run the storage init command first."
+                    .to_owned(),
+            );
+        }
+    };
+
+    // Existing-only open: a worker must never silently create a missing database.
+    let store = Arc::new(
+        SqliteStore::open_existing_with_options(
+            database_path,
+            SqliteOptions {
+                busy_timeout: Duration::from_millis(busy_timeout_ms),
+            },
+        )
+        .map_err(|error| format!("cannot open existing engine database: {error}"))?,
+    );
+    Storage::health_check(store.as_ref()).map_err(|error| error.to_string())?;
+
+    let clock = SystemClock;
+    let now_ms = clock.now_ms();
+    let operation_suffix = random_hex(16)?;
+    let operation_id = format!("health-{operation_suffix}");
+    let idempotency_key = format!("health-check-{operation_suffix}");
+    let queue = OperationQueue::new(store.as_ref());
+    let queued = queue
+        .enqueue(
+            EnqueueRequest {
+                id: operation_id.clone(),
+                scope: LOCAL_SELF_CHECK_SCOPE.to_owned(),
+                kind: LOCAL_SELF_CHECK_KIND.to_owned(),
+                idempotency_key,
+                payload: serde_json::json!({
+                    "requested_by": "local_operator_cli"
+                }),
+                available_at_ms: now_ms,
+                max_attempts: 1,
+            },
+            now_ms,
+        )
+        .map_err(|error| format!("could not enqueue local health check: {error}"))?;
+    if !queued.inserted {
+        return Err("unexpected idempotency replay while creating a fresh self-check".to_owned());
+    }
+
+    let mut supervisor = OperationSupervisor::new(store.as_ref());
+    supervisor
+        .register(
+            LOCAL_SELF_CHECK_KIND,
+            std::iter::empty::<String>(),
+            StorageHealthHandler {
+                store: Arc::clone(&store),
+            },
+        )
+        .map_err(|error| format!("could not register local health handler: {error}"))?;
+
+    // This built-in CLI host grant is deliberately fixed to one read-only
+    // operation kind and one local scope. It cannot grant application modules.
+    let grant = ExecutionGrant::new(
+        LOCAL_SELF_CHECK_SCOPE,
+        [LOCAL_SELF_CHECK_KIND],
+        std::iter::empty::<String>(),
+    )
+    .map_err(|error| error.to_string())?;
+    let runner = WorkerRunner::new(
+        WorkerRunnerConfig::new(1).map_err(|error| error.to_string())?,
+    );
+    let worker_id = format!("otya-cli-{}-0", std::process::id());
+    // The queue hashes this fresh 32-byte OS-generated token before persistence.
+    let lease_token = random_hex(32)?;
+    let workers = [WorkerLease {
+        worker_id: &worker_id,
+        lease_token: &lease_token,
+    }];
+    let report = runner
+        .run_batch(&supervisor, &grant, &clock, &workers)
+        .map_err(|error| format!("local worker batch failed: {error}"))?;
+
+    let mut completed: Option<(Option<serde_json::Value>, u32)> = None;
+    for worker_result in report.results() {
+        match worker_result.outcome() {
+            Ok(TickOutcome::Succeeded(operation)) if operation.id() == operation_id.as_str() => {
+                completed = Some((operation.result().cloned(), operation.attempts()));
+            }
+            Ok(TickOutcome::Failed(operation)) if operation.id() == operation_id.as_str() => {
+                return Err(format!(
+                    "health check operation {} failed: {}",
+                    operation.id(),
+                    operation.last_error().unwrap_or("no error detail")
+                ));
+            }
+            Ok(TickOutcome::RetryScheduled(operation)) if operation.id() == operation_id.as_str() => {
+                return Err(format!(
+                    "health check operation {} was unexpectedly scheduled for retry",
+                    operation.id()
+                ));
+            }
+            Ok(TickOutcome::ShutdownRequested) => {
+                return Err("worker shutdown was requested before the health check completed".to_owned());
+            }
+            Err(error) => {
+                return Err(format!("worker {} failed: {error}", worker_result.worker_id()));
+            }
+            Ok(TickOutcome::Idle)
+            | Ok(TickOutcome::Succeeded(_))
+            | Ok(TickOutcome::RetryScheduled(_))
+            | Ok(TickOutcome::Failed(_)) => {}
+        }
+    }
+
+    let Some((result, attempts)) = completed else {
+        return Err(
+            "worker batch finished without claiming the newly queued self-check operation"
+                .to_owned(),
+        );
+    };
+    let output = serde_json::json!({
+        "status": "succeeded",
+        "operation_id": operation_id,
+        "scope": LOCAL_SELF_CHECK_SCOPE,
+        "kind": LOCAL_SELF_CHECK_KIND,
+        "attempts": attempts,
+        "storage": {
+            "backend": "sqlite",
+            "path": database_path.display().to_string()
+        },
+        "result": result.unwrap_or_else(|| serde_json::json!({})),
+        "network": "not_used"
+    });
+
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&output)
+                .map_err(|error| format!("could not encode worker result: {error}"))?
+        );
+    } else {
+        println!("Otya Engine local worker self-check completed");
+        println!("operation: {operation_id}");
+        println!("scope: {LOCAL_SELF_CHECK_SCOPE}");
+        println!("storage: {}", database_path.display());
+        println!("status: succeeded ({attempts} attempt)");
+        println!("network: not used");
+    }
+    Ok(())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod worker_tests {
+    use super::*;
+
+    #[test]
+    fn lease_tokens_are_fresh_url_safe_os_random_values() {
+        let first = random_hex(32).expect("OS random source should be available");
+        let second = random_hex(32).expect("OS random source should be available");
+
+        assert_eq!(first.len(), 64);
+        assert!(first.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        assert_ne!(first, second);
+    }
+
+    #[test]
+    fn self_check_runs_through_the_durable_sqlite_supervisor_path() {
+        let suffix = random_hex(8).expect("OS random source should be available");
+        let directory = std::env::temp_dir().join(format!(
+            "otya-worker-self-check-{}-{suffix}",
+            std::process::id()
+        ));
+        fs::create_dir(&directory).expect("temporary test directory should be created");
+
+        let database = directory.join("engine.db");
+        let config = directory.join("otya-engine.toml");
+        let config_text = format!(
+            "schema_version = 1\n\n[engine]\nmode = \"embedded\"\n\n[storage]\nbackend = \"sqlite\"\npath = {:?}\nbusy_timeout_ms = 5000\n",
+            database.display().to_string()
+        );
+        fs::write(&config, config_text).expect("test config should be written");
+        let store = SqliteStore::open_with_options(
+            &database,
+            SqliteOptions {
+                busy_timeout: Duration::from_secs(5),
+            },
+        )
+        .expect("test SQLite database should initialize");
+        drop(store);
+
+        let result = worker_self_check(Some(&config), None, true);
+        let cleanup = fs::remove_dir_all(&directory);
+
+        assert!(cleanup.is_ok(), "temporary test directory should be removed");
+        assert!(
+            result.is_ok(),
+            "self-check should queue, claim, execute and persist: {result:?}"
+        );
     }
 }
 

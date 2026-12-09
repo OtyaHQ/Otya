@@ -90,6 +90,9 @@ Current initial commands:
 - `otya config validate --file FILE`
 - `otya storage init --config FILE` (explicitly initializes the configured SQLite database)
 - `otya storage check --config FILE` (checks an existing database without creating a missing file or applying migrations)
+- `otya worker self-check [--config FILE] [--instance NAME] [--json]` (queues and executes one bounded local SQLite health-check operation through the supervisor; it does not start a daemon)
+
+The first Linux worker command is intentionally a one-shot operator diagnostic, not a persistent service: it requires an already initialized file-backed SQLite database, adds one idempotency-protected health-check operation to the local journal, runs it through the trusted built-in handler and reports the persisted result. The CLI creates fresh lease tokens from the operating system random source. It does not accept caller-supplied grants, expose a network listener or execute arbitrary application handlers. Long-running service install/start/stop/restart/status remains planned.
 
 The paths command is read-only by default. An explicit `--create` action prepares owner-only directories for the selected local installation. On Linux this operation refuses root execution, rejects symlinked path components and unsafe parent directories, verifies final-directory ownership and applies mode 0700. It does not write or overwrite configuration files. Separately, `otya config init` prepares only the config directory and exclusively creates `otya-engine.toml` with mode 0600. It refuses to overwrite any existing file (including a symlink) and does not follow symlinked parent components. See [Configuration Lifecycle](CONFIGURATION_LIFECYCLE.md).
 
