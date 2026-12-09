@@ -500,7 +500,6 @@ fn storage_action(file: &Path, initialize: bool, json: bool) -> Result<(), Strin
     }
 }
 
-
 #[cfg(target_os = "linux")]
 const LOCAL_SELF_CHECK_SCOPE: &str = "engine.local";
 #[cfg(target_os = "linux")]
@@ -544,7 +543,9 @@ impl OperationHandler for StorageHealthHandler {
 
         self.store
             .health_check()
-            .map_err(|error| HandlerFailure::permanent(format!("SQLite health check failed: {error}")))?;
+            .map_err(|error| {
+                HandlerFailure::permanent(format!("SQLite health check failed: {error}"))
+            })?;
 
         Ok(serde_json::json!({
             "status": "healthy",
@@ -594,8 +595,11 @@ fn worker_self_check(
         StorageConfig::Sqlite { path, busy_timeout_ms } => (path, *busy_timeout_ms),
         StorageConfig::Memory => {
             return Err(
-                "worker self-check requires persistent SQLite storage; configure SQLite and run the storage init command first."
-                    .to_owned(),
+                concat!(
+                    "worker self-check requires persistent SQLite storage; ",
+                    "configure SQLite and run the storage init command first."
+                )
+                .to_owned(),
             );
         }
     };
@@ -684,14 +688,18 @@ fn worker_self_check(
                     operation.last_error().unwrap_or("no error detail")
                 ));
             }
-            Ok(TickOutcome::RetryScheduled(operation)) if operation.id() == operation_id.as_str() => {
+            Ok(TickOutcome::RetryScheduled(operation))
+                if operation.id() == operation_id.as_str() =>
+            {
                 return Err(format!(
                     "health check operation {} was unexpectedly scheduled for retry",
                     operation.id()
                 ));
             }
             Ok(TickOutcome::ShutdownRequested) => {
-                return Err("worker shutdown was requested before the health check completed".to_owned());
+                return Err(
+                    "worker shutdown was requested before the health check completed".to_owned(),
+                );
             }
             Err(error) => {
                 return Err(format!("worker {} failed: {error}", worker_result.worker_id()));
@@ -766,7 +774,8 @@ mod worker_tests {
         let database = directory.join("engine.db");
         let config = directory.join("otya-engine.toml");
         let config_text = format!(
-            "schema_version = 1\n\n[engine]\nmode = \"embedded\"\n\n[storage]\nbackend = \"sqlite\"\npath = {:?}\nbusy_timeout_ms = 5000\n",
+            "schema_version = 1\n\n[engine]\nmode = \"embedded\"\n\n[storage]\n\
+             backend = \"sqlite\"\npath = {:?}\nbusy_timeout_ms = 5000\n",
             database.display().to_string()
         );
         fs::write(&config, config_text).expect("test config should be written");
