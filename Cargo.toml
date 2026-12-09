@@ -6,6 +6,7 @@ members = [
     "crates/otya-engine-sdk",
     "crates/otya-engine-operations",
     "crates/otya-engine-supervisor",
+    "crates/otya-engine-modules",
     "examples/catalog-app",
 ]
 resolver = "3"
