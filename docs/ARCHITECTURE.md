@@ -101,7 +101,7 @@ Built-in first-party modules are Rust crates compiled against versioned engine i
 
 The engine does not supply a tenant/user directory. A business module may store records relevant to the installing operator's own application, but any end-user/company model belongs to that application/domain module and remains within that operator's chosen storage.
 
-Third-party extensions are not arbitrary native libraries loaded into the privileged engine process. The first safe extension strategy is a separate process behind a narrow authenticated local protocol. A sandboxed WebAssembly Component Model may be evaluated later as an optional module ABI; it is not an Otya language.
+Third-party extensions are not arbitrary native libraries loaded into the privileged engine process. The workspace now contains an experimental otya-engine-module-protocol crate with bounded framing, challenge authentication and manifest operation allowlisting. It is only the IPC contract: no child launcher, secret descriptor handoff, package verification or OS sandbox is connected yet, so third-party code remains disabled. The safe extension strategy remains a separate unprivileged process behind this narrow protocol and a reviewed OS sandbox. A sandboxed WebAssembly Component Model may be evaluated later as an optional module ABI; it is not an Otya language.
 
 ## 7. Provider architecture
 
