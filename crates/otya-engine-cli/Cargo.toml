@@ -25,3 +25,4 @@ otya-engine-storage-sqlite = { path = "../otya-engine-storage-sqlite" }
 fs2.workspace = true
 rustix.workspace = true
 signal-hook.workspace = true
+otya-engine-module-package = { path = "../otya-engine-module-package" }
