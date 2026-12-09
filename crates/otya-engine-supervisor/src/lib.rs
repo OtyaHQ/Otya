@@ -45,20 +45,13 @@ impl Default for SupervisorConfig {
 }
 
 impl SupervisorConfig {
-    pub fn new(
-        lease_duration_ms: u64,
-        max_retry_delay_ms: u64,
-    ) -> Result<Self, SupervisorError> {
-        if !(MIN_LEASE_DURATION_MS..=MAX_LEASE_DURATION_MS)
-            .contains(&lease_duration_ms)
-        {
+    pub fn new(lease_duration_ms: u64, max_retry_delay_ms: u64) -> Result<Self, SupervisorError> {
+        if !(MIN_LEASE_DURATION_MS..=MAX_LEASE_DURATION_MS).contains(&lease_duration_ms) {
             return Err(SupervisorError::InvalidConfiguration(
                 "lease duration must be between 1 second and 24 hours",
             ));
         }
-        if !(MIN_LEASE_DURATION_MS..=MAX_LEASE_DURATION_MS)
-            .contains(&max_retry_delay_ms)
-        {
+        if !(MIN_LEASE_DURATION_MS..=MAX_LEASE_DURATION_MS).contains(&max_retry_delay_ms) {
             return Err(SupervisorError::InvalidConfiguration(
                 "maximum retry delay must be between 1 second and 24 hours",
             ));
@@ -291,10 +284,7 @@ impl<'a> OperationSupervisor<'a> {
     ) -> Result<Self, SupervisorError> {
         // Revalidate even if a config value was constructed through a future
         // deserialization or FFI boundary.
-        let config = SupervisorConfig::new(
-            config.lease_duration_ms,
-            config.max_retry_delay_ms,
-        )?;
+        let config = SupervisorConfig::new(config.lease_duration_ms, config.max_retry_delay_ms)?;
 
         Ok(Self {
             queue: OperationQueue::new(storage),
@@ -408,7 +398,11 @@ impl<'a> OperationSupervisor<'a> {
                 let message = safe_failure_message(&failure.message);
                 let retry_at_ms = failure
                     .retry_after_ms
-                    .map(|delay| delay.max(MIN_LEASE_DURATION_MS).min(self.config.max_retry_delay_ms))
+                    .map(|delay| {
+                        delay
+                            .max(MIN_LEASE_DURATION_MS)
+                            .min(self.config.max_retry_delay_ms)
+                    })
                     .and_then(|delay| request.now_ms.checked_add(delay));
 
                 let failed = self.queue.fail(FailureRequest {
@@ -454,10 +448,7 @@ impl<'a> OperationSupervisor<'a> {
     }
 }
 
-fn validate_identifier(
-    field: &'static str,
-    value: &str,
-) -> Result<(), SupervisorError> {
+fn validate_identifier(field: &'static str, value: &str) -> Result<(), SupervisorError> {
     if value.is_empty()
         || value.len() > 128
         || !value.is_ascii()
@@ -492,7 +483,9 @@ mod tests {
     };
 
     use super::*;
-    use otya_engine_core::{MAX_STORAGE_SCAN_LIMIT, StorageEntry, StorageTransaction, StorageError};
+    use otya_engine_core::{
+        MAX_STORAGE_SCAN_LIMIT, StorageEntry, StorageError, StorageTransaction,
+    };
     use otya_engine_operations::EnqueueRequest;
 
     type Entries = BTreeMap<(String, Vec<u8>), Vec<u8>>;
@@ -522,11 +515,7 @@ mod tests {
     }
 
     impl StorageTransaction for MemoryTransaction<'_> {
-        fn get(
-            &mut self,
-            namespace: &str,
-            key: &[u8],
-        ) -> Result<Option<Vec<u8>>, StorageError> {
+        fn get(&mut self, namespace: &str, key: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {
             Ok(self
                 .working
                 .get(&(namespace.to_owned(), key.to_vec()))
@@ -635,7 +624,10 @@ mod tests {
 
     impl OperationHandler for RetryHandler {
         fn execute(&self, _operation: &OperationContext) -> Result<Value, HandlerFailure> {
-            Err(HandlerFailure::retry_after("temporary local failure", 5_000))
+            Err(HandlerFailure::retry_after(
+                "temporary local failure",
+                5_000,
+            ))
         }
     }
 
@@ -777,7 +769,10 @@ mod tests {
                     .unwrap()
             )
         );
-        assert_eq!(supervisor.tick(request(&allowed, 200)).unwrap(), TickOutcome::Idle);
+        assert_eq!(
+            supervisor.tick(request(&allowed, 200)).unwrap(),
+            TickOutcome::Idle
+        );
     }
 
     #[test]
