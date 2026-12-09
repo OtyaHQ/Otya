@@ -1296,7 +1296,10 @@ fn package_install(
     let ledger_preview = toml::to_string_pretty(&ledger)
         .map_err(|error| format!("cannot preflight rollback ledger update: {error}"))?;
     if ledger_preview.len() as u64 > MAX_INSTALL_LEDGER_FILE_BYTES {
-        return Err("rollback ledger would exceed the 128 KiB safety limit; no version was published".to_owned());
+        return Err(
+            "rollback ledger would exceed the 128 KiB safety limit; no version was published"
+                .to_owned(),
+        );
     }
 
     let manifest_digest = encode_hex(verified.manifest_sha256());
