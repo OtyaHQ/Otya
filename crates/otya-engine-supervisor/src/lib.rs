@@ -596,10 +596,7 @@ impl<'a> OperationSupervisor<'a> {
 
     /// Register a batch atomically. The complete set is validated before the
     /// supervisor changes, preventing partial module handler installation.
-    pub fn register_boxed_many<I>(
-        &mut self,
-        registrations: I,
-    ) -> Result<(), SupervisorError>
+    pub fn register_boxed_many<I>(&mut self, registrations: I) -> Result<(), SupervisorError>
     where
         I: IntoIterator<Item = (String, Vec<String>, Box<dyn OperationHandler>)>,
     {
@@ -616,10 +613,13 @@ impl<'a> OperationSupervisor<'a> {
                 required.insert(capability);
             }
 
-            pending.insert(kind, HandlerEntry {
-                required_capabilities: required,
-                handler,
-            });
+            pending.insert(
+                kind,
+                HandlerEntry {
+                    required_capabilities: required,
+                    handler,
+                },
+            );
         }
 
         self.handlers.append(&mut pending);
