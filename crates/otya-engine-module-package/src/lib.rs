@@ -9,7 +9,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    io::{self, Read},
+    io::{self, Read, Take},
 };
 
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
@@ -25,10 +25,47 @@ pub const MAX_CAPABILITY_BYTES: usize = 96;
 pub const MAX_MODULE_OPERATIONS: usize = 64;
 pub const MAX_OPERATION_CAPABILITIES: usize = 32;
 pub const MAX_EXECUTABLE_BYTES: u64 = 512 * 1024 * 1024;
+pub const MAX_SIGNED_PACKAGE_MANIFEST_BYTES: usize = 64 * 1024;
+pub const PACKAGE_CONTAINER_MAGIC: [u8; 8] = *b"OTYAPKG1";
 
 const MANIFEST_DOMAIN: &[u8] = b"otya-module-manifest-v1\0";
 const SIGNATURE_DOMAIN: &[u8] = b"otya-module-package-signature-v1\0";
 const PUBLISHER_KEY_DOMAIN: &[u8] = b"otya-ed25519-publisher-key-v1\0";
+
+/// A bounded, single-payload Otya package container.
+///
+/// Layout: 8-byte magic, 4-byte big-endian manifest length, 8-byte
+/// big-endian executable length, strict TOML signed manifest, then exactly
+/// the declared executable bytes. The format contains no paths or extra
+/// archive entries, so path traversal and archive-link extraction are absent.
+pub struct ModulePackageArchive<R: Read> {
+    package: SignedModulePackage,
+    executable: Take<R>,
+}
+
+impl<R: Read> ModulePackageArchive<R> {
+    pub fn package(&self) -> &SignedModulePackage {
+        &self.package
+    }
+
+    /// Read at most the declared executable length. Call finish after the
+    /// payload is consumed to reject truncation and trailing container bytes.
+    pub fn executable_mut(&mut self) -> &mut Take<R> {
+        &mut self.executable
+    }
+
+    pub fn finish(self) -> Result<(), PackageError> {
+        if self.executable.limit() != 0 {
+            return Err(PackageError::TruncatedContainer);
+        }
+        let mut reader = self.executable.into_inner();
+        let mut extra = [0_u8; 1];
+        if reader.read(&mut extra)? != 0 {
+            return Err(PackageError::TrailingContainerData);
+        }
+        Ok(())
+    }
+}
 
 /// Metadata authenticated by the publisher signature.
 ///
@@ -140,6 +177,53 @@ pub enum PackageError {
     InvalidLedger,
     #[error("module package I/O failed: {0}")]
     Io(#[from] io::Error),
+}
+
+/// Parse the Otya single-executable package container without buffering
+/// the executable. The caller must consume the bounded payload and call
+/// ModulePackageArchive::finish to reject truncated or trailing data.
+pub fn read_package_container<R: Read>(
+    mut reader: R,
+) -> Result<ModulePackageArchive<R>, PackageError> {
+    let mut header = [0_u8; 20];
+    reader.read_exact(&mut header)?;
+    if header[..8] != PACKAGE_CONTAINER_MAGIC {
+        return Err(PackageError::InvalidContainerMagic);
+    }
+    let manifest_len = u32::from_be_bytes(
+        header[8..12]
+            .try_into()
+            .map_err(|_| PackageError::InvalidContainerManifestLength)?,
+    ) as usize;
+    let executable_len = u64::from_be_bytes(
+        header[12..20]
+            .try_into()
+            .map_err(|_| PackageError::InvalidContainerExecutableLength)?,
+    );
+
+    if manifest_len == 0 || manifest_len > MAX_SIGNED_PACKAGE_MANIFEST_BYTES {
+        return Err(PackageError::InvalidContainerManifestLength);
+    }
+    if executable_len == 0 || executable_len > MAX_EXECUTABLE_BYTES {
+        return Err(PackageError::InvalidContainerExecutableLength);
+    }
+
+    let mut manifest_bytes = vec![0_u8; manifest_len];
+    reader.read_exact(&mut manifest_bytes)?;
+    let manifest_source = std::str::from_utf8(&manifest_bytes)
+        .map_err(|_| PackageError::InvalidContainerManifest("manifest must be UTF-8".to_owned()))?;
+    let package: SignedModulePackage = toml::from_str(manifest_source)
+        .map_err(|error| PackageError::InvalidContainerManifest(error.to_string()))?;
+    package.manifest.validate()?;
+    package.signing_bytes()?;
+    if package.signature.len() != 64 {
+        return Err(PackageError::InvalidSignatureLength);
+    }
+
+    Ok(ModulePackageArchive {
+        package,
+        executable: reader.take(executable_len),
+    })
 }
 
 impl ModulePackageManifest {
@@ -855,3 +939,96 @@ mod tests {
         assert!(valid_manifest.validate().is_ok());
     }
 }
+
+#[cfg(test)]
+mod package_container_tests {
+    use super::*;
+    use std::io::{Cursor, Read};
+
+    fn container(executable: &[u8]) -> Vec<u8> {
+        let manifest = ModulePackageManifest {
+            format_version: PACKAGE_FORMAT_VERSION,
+            module_id: "org.otya.examples.container".to_owned(),
+            name: "Container test".to_owned(),
+            module_version: "1.0.0".to_owned(),
+            release_sequence: 1,
+            module_api_version: 1,
+            executable_sha256: Sha256::digest(executable).into(),
+            operations: vec![ModulePackageOperation {
+                kind: "org.otya.examples.container.run".to_owned(),
+                required_capabilities: Vec::new(),
+            }],
+        };
+        let package = SignedModulePackage {
+            manifest,
+            signing_key_id: format!("ed25519:{}", "0".repeat(64)),
+            signature: vec![0; 64],
+        };
+        let source = toml::to_string(&package).expect("serialize signed manifest");
+        let mut output = Vec::new();
+        output.extend_from_slice(&PACKAGE_CONTAINER_MAGIC);
+        output.extend_from_slice(&(source.len() as u32).to_be_bytes());
+        output.extend_from_slice(&(executable.len() as u64).to_be_bytes());
+        output.extend_from_slice(source.as_bytes());
+        output.extend_from_slice(executable);
+        output
+    }
+
+    #[test]
+    fn reads_exact_single_payload_container() {
+        let bytes = container(b"module-bytes");
+        let mut archive = read_package_container(Cursor::new(bytes)).expect("parse package");
+        assert_eq!(archive.package().manifest.module_id, "org.otya.examples.container");
+        let mut payload = Vec::new();
+        archive
+            .executable_mut()
+            .read_to_end(&mut payload)
+            .expect("read payload");
+        assert_eq!(payload, b"module-bytes");
+        archive.finish().expect("container must end exactly");
+    }
+
+    #[test]
+    fn rejects_invalid_magic_and_trailing_data() {
+        let mut invalid = container(b"payload");
+        invalid[0] = b'X';
+        assert!(matches!(
+            read_package_container(Cursor::new(invalid)),
+            Err(PackageError::InvalidContainerMagic)
+        ));
+
+        let mut trailing = container(b"payload");
+        trailing.push(0);
+        let mut archive =
+            read_package_container(Cursor::new(trailing)).expect("parse container with suffix");
+        io::copy(archive.executable_mut(), &mut io::sink()).expect("consume executable");
+        assert!(matches!(
+            archive.finish(),
+            Err(PackageError::TrailingContainerData)
+        ));
+    }
+
+    #[test]
+    fn rejects_truncated_and_oversized_payloads() {
+        let mut truncated = container(b"payload");
+        truncated.pop();
+        let mut archive =
+            read_package_container(Cursor::new(truncated)).expect("parse truncated container");
+        io::copy(archive.executable_mut(), &mut io::sink()).expect("consume available bytes");
+        assert!(matches!(
+            archive.finish(),
+            Err(PackageError::TruncatedContainer)
+        ));
+
+        let mut oversized = Vec::new();
+        oversized.extend_from_slice(&PACKAGE_CONTAINER_MAGIC);
+        oversized.extend_from_slice(&1_u32.to_be_bytes());
+        oversized.extend_from_slice(&(MAX_EXECUTABLE_BYTES + 1).to_be_bytes());
+        oversized.push(b'x');
+        assert!(matches!(
+            read_package_container(Cursor::new(oversized)),
+            Err(PackageError::InvalidContainerExecutableLength)
+        ));
+    }
+}
+
