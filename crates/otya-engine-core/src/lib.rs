@@ -38,6 +38,7 @@ pub use storage::{
 pub use secure_fs::{
     PreparedDirectory, PreparedFile, SecureFsError, create_private_file,
     prepare_engine_config_directory, prepare_engine_directories, prepare_private_file,
+    replace_private_file,
 };
 
 /// Version of the configuration schema understood by this core release.
