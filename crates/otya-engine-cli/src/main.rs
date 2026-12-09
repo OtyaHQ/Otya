@@ -1201,7 +1201,10 @@ fn package_install(
     let trust = load_publisher_trust(&paths.config_dir)?;
     let mut ledger = load_install_ledger(&paths.config_dir)?;
     let package_file = File::open(package_path).map_err(|error| {
-        format!("cannot open Otya package {}: {error}", package_path.display())
+        format!(
+            "cannot open Otya package {}: {error}",
+            package_path.display()
+        )
     })?;
     let mut archive = read_package_container(package_file)
         .map_err(|error| format!("Otya package container is invalid: {error}"))?;
