@@ -952,9 +952,8 @@ fn worker_self_check(
             config_path.display()
         ));
     }
-    let module_approval = load_health_module_approval(
-        config_path.parent().unwrap_or_else(|| Path::new(".")),
-    )?;
+    let policy_dir = discover_engine_paths_for(instance).map_err(|error| error.to_string())?.config_dir;
+    let module_approval = load_health_module_approval(&policy_dir)?;
 
     let (database_path, busy_timeout_ms) = match &config.storage {
         StorageConfig::Sqlite {
@@ -1283,7 +1282,8 @@ fn enqueue_health_check(
 ) -> Result<(), String> {
     let config_path = worker_config_path(config_file, instance)?;
     let config = load_worker_config(&config_path)?;
-    let _module_approval = load_health_module_approval(config_path.parent().unwrap_or_else(|| Path::new(".")))?;
+    let policy_dir = discover_engine_paths_for(instance).map_err(|error| error.to_string())?.config_dir;
+    let _module_approval = load_health_module_approval(&policy_dir)?;
     let store = open_worker_store(&config)?;
     let suffix = random_hex(16)?;
     let id = format!("health-{suffix}");
@@ -1536,7 +1536,8 @@ fn worker_run(
 
     let config_path = worker_config_path(config_file, instance)?;
     let config = load_worker_config(&config_path)?;
-    let module_approval = load_health_module_approval(config_path.parent().unwrap_or_else(|| Path::new(".")))?;
+    let policy_dir = discover_engine_paths_for(instance).map_err(|error| error.to_string())?.config_dir;
+    let module_approval = load_health_module_approval(&policy_dir)?;
     let store = open_worker_store(&config)?;
     let clock = SystemClock;
     let mut supervisor = OperationSupervisor::new(store.as_ref());
