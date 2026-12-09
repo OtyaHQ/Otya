@@ -883,6 +883,10 @@ fn module_set_enabled(module_id: &str, instance: Option<&str>, enabled: bool) ->
     save_module_policy(&paths.config_dir, &policy)?;
     println!("Module {module_id}: {}", if enabled { "enabled" } else { "disabled" });
     println!("Existing capability approvals were {}.", if enabled { "preserved; no new capabilities were granted" } else { "preserved but are inactive while disabled" });
+    if !enabled {
+        worker_stop(instance, false)?;
+        println!("A running worker was asked to stop so the disabled policy takes effect.");
+    }
     Ok(())
 }
 
@@ -902,6 +906,10 @@ fn module_set_capability(module_id: &str, capability: &str, instance: Option<&st
     save_module_policy(&paths.config_dir, &policy)?;
     println!("Capability {capability}: {} for {module_id}.", if grant { "granted" } else { "revoked" });
     if !remains_enabled { println!("The module remains disabled; changing a capability never enables it automatically."); }
+    if !grant {
+        worker_stop(instance, false)?;
+        println!("A running worker was asked to stop so the revoked capability cannot remain active in its current process.");
+    }
     Ok(())
 }
 
