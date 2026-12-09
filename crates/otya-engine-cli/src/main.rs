@@ -37,6 +37,9 @@ use otya_engine_modules::{
 };
 
 #[cfg(target_os = "linux")]
+use otya_engine_module_package::{TrustStore, TrustedPublisherRecord, publisher_key_id};
+
+#[cfg(target_os = "linux")]
 use std::{
     fs::File,
     io::Read,
@@ -109,6 +112,12 @@ enum Command {
     Modules {
         #[command(subcommand)]
         command: ModulesCommand,
+    },
+    /// Manage publisher keys trusted by this local installation.
+    #[cfg(target_os = "linux")]
+    Publishers {
+        #[command(subcommand)]
+        command: PublisherCommand,
     },
 }
 
@@ -223,6 +232,31 @@ enum ModulesCommand {
         module_id: String,
         #[arg(long, value_name = "CAPABILITY")]
         capability: String,
+        #[arg(long, value_name = "NAME")]
+        instance: Option<String>,
+    },
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Subcommand)]
+enum PublisherCommand {
+    /// List publisher verification keys and their revocation status.
+    List {
+        #[arg(long, value_name = "NAME")]
+        instance: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Explicitly trust a 32-byte Ed25519 public key expressed as 64 hexadecimal characters.
+    Trust {
+        #[arg(long, value_name = "HEX")]
+        public_key: String,
+        #[arg(long, value_name = "NAME")]
+        instance: Option<String>,
+    },
+    /// Revoke a trusted publisher key for this installation.
+    Revoke {
+        key_id: String,
         #[arg(long, value_name = "NAME")]
         instance: Option<String>,
     },
@@ -353,6 +387,19 @@ fn run(cli: Cli) -> Result<(), String> {
                 capability,
                 instance,
             } => module_set_capability(&module_id, &capability, instance.as_deref(), false)?,
+        },
+        #[cfg(target_os = "linux")]
+        Command::Publishers { command } => match command {
+            PublisherCommand::List { instance, json } => {
+                publishers_list(instance.as_deref(), json)?
+            }
+            PublisherCommand::Trust {
+                public_key,
+                instance,
+            } => publishers_trust(&public_key, instance.as_deref())?,
+            PublisherCommand::Revoke { key_id, instance } => {
+                publishers_revoke(&key_id, instance.as_deref())?
+            }
         },
     }
     Ok(())
@@ -672,6 +719,14 @@ static HEALTH_MODULE_MANIFEST: ModuleManifest = ModuleManifest {
 #[cfg(target_os = "linux")]
 const MODULE_POLICY_SCHEMA_VERSION: u32 = 1;
 #[cfg(target_os = "linux")]
+const PUBLISHER_TRUST_SCHEMA_VERSION: u32 = 1;
+#[cfg(target_os = "linux")]
+const PUBLISHER_TRUST_FILE_NAME: &str = "publishers.toml";
+#[cfg(target_os = "linux")]
+const MAX_PUBLISHER_TRUST_RECORDS: usize = 256;
+#[cfg(target_os = "linux")]
+const MAX_PUBLISHER_TRUST_FILE_BYTES: u64 = 128 * 1024;
+#[cfg(target_os = "linux")]
 const MODULE_POLICY_FILE_NAME: &str = "modules.toml";
 
 #[cfg(target_os = "linux")]
@@ -682,6 +737,33 @@ struct ModuleApprovalRecord {
     enabled: bool,
     #[serde(default)]
     granted_capabilities: Vec<String>,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PublisherTrustFile {
+    schema_version: u32,
+    #[serde(default)]
+    publishers: Vec<TrustedPublisherRecord>,
+}
+
+#[cfg(target_os = "linux")]
+impl Default for PublisherTrustFile {
+    fn default() -> Self {
+        Self {
+            schema_version: PUBLISHER_TRUST_SCHEMA_VERSION,
+            publishers: Vec::new(),
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[derive(serde::Serialize)]
+struct PublisherInventoryItem {
+    key_id: String,
+    public_key: String,
+    revoked: bool,
 }
 
 #[cfg(target_os = "linux")]
@@ -904,6 +986,203 @@ fn save_module_policy(directory: &Path, policy: &ModulePolicyFile) -> Result<Pat
         format!("# Otya Engine module approvals. Owner-controlled; mode 0600.\n{serialized}");
     otya_engine_core::replace_private_file(directory, MODULE_POLICY_FILE_NAME, contents.as_bytes())
         .map_err(|error| format!("could not atomically save module approvals: {error}"))
+}
+
+#[cfg(target_os = "linux")]
+fn load_publisher_trust(directory: &Path) -> Result<TrustStore, String> {
+    let path = directory.join(PUBLISHER_TRUST_FILE_NAME);
+    match fs::symlink_metadata(&path) {
+        Ok(_) => {
+            otya_engine_core::prepare_private_file(directory, PUBLISHER_TRUST_FILE_NAME)
+                .map_err(|error| format!("publisher trust file is not safe: {error}"))?;
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(TrustStore::new());
+        }
+        Err(error) => {
+            return Err(format!("cannot inspect publisher trust file: {error}"));
+        }
+    }
+
+    let metadata = fs::metadata(&path)
+        .map_err(|error| format!("cannot inspect publisher trust file size: {error}"))?;
+    if metadata.len() > MAX_PUBLISHER_TRUST_FILE_BYTES {
+        return Err("publisher trust file exceeds the 128 KiB safety limit".to_owned());
+    }
+
+    let source = fs::read_to_string(&path)
+        .map_err(|error| format!("cannot read publisher trust file {}: {error}", path.display()))?;
+    let file: PublisherTrustFile = toml::from_str(&source)
+        .map_err(|error| format!("publisher trust file {} is invalid: {error}", path.display()))?;
+    if file.schema_version != PUBLISHER_TRUST_SCHEMA_VERSION {
+        return Err(format!(
+            "publisher trust schema {} is unsupported; this engine supports schema {}",
+            file.schema_version, PUBLISHER_TRUST_SCHEMA_VERSION
+        ));
+    }
+    if file.publishers.len() > MAX_PUBLISHER_TRUST_RECORDS {
+        return Err(format!(
+            "publisher trust file contains more than {MAX_PUBLISHER_TRUST_RECORDS} keys"
+        ));
+    }
+
+    let mut trust = TrustStore::new();
+    for record in file.publishers {
+        let key_id = record.key_id.clone();
+        trust
+            .import_record(record)
+            .map_err(|error| format!("invalid publisher record {key_id}: {error}"))?;
+    }
+    Ok(trust)
+}
+
+#[cfg(target_os = "linux")]
+fn save_publisher_trust(directory: &Path, trust: &TrustStore) -> Result<PathBuf, String> {
+    let publishers = trust.records().cloned().collect::<Vec<_>>();
+    if publishers.len() > MAX_PUBLISHER_TRUST_RECORDS {
+        return Err(format!(
+            "refusing to save more than {MAX_PUBLISHER_TRUST_RECORDS} publisher keys"
+        ));
+    }
+    let file = PublisherTrustFile {
+        schema_version: PUBLISHER_TRUST_SCHEMA_VERSION,
+        publishers,
+    };
+    let serialized = toml::to_string_pretty(&file)
+        .map_err(|error| format!("could not serialize publisher trust file: {error}"))?;
+    let contents = format!(
+        "# Otya Engine trusted publisher keys. Owner-controlled; mode 0600.\n{serialized}"
+    );
+    otya_engine_core::replace_private_file(
+        directory,
+        PUBLISHER_TRUST_FILE_NAME,
+        contents.as_bytes(),
+    )
+    .map_err(|error| format!("could not atomically save publisher trust: {error}"))
+}
+
+#[cfg(target_os = "linux")]
+fn parse_public_key_hex(value: &str) -> Result<[u8; 32], String> {
+    if value.len() != 64 || !value.is_ascii() {
+        return Err("Ed25519 public key must be exactly 64 ASCII hexadecimal characters".to_owned());
+    }
+
+    let mut public_key = [0_u8; 32];
+    for (index, pair) in value.as_bytes().chunks_exact(2).enumerate() {
+        let high = hex_nibble(pair[0])
+            .ok_or_else(|| "Ed25519 public key contains a non-hexadecimal character".to_owned())?;
+        let low = hex_nibble(pair[1])
+            .ok_or_else(|| "Ed25519 public key contains a non-hexadecimal character".to_owned())?;
+        public_key[index] = (high << 4) | low;
+    }
+    Ok(public_key)
+}
+
+#[cfg(target_os = "linux")]
+fn hex_nibble(value: u8) -> Option<u8> {
+    match value {
+        b'0'..=b'9' => Some(value - b'0'),
+        b'a'..=b'f' => Some(value - b'a' + 10),
+        b'A'..=b'F' => Some(value - b'A' + 10),
+        _ => None,
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn encode_hex(bytes: &[u8]) -> String {
+    let mut output = String::with_capacity(bytes.len().saturating_mul(2));
+    for byte in bytes {
+        output.push(char::from(b"0123456789abcdef"[(byte >> 4) as usize]));
+        output.push(char::from(b"0123456789abcdef"[(byte & 0x0f) as usize]));
+    }
+    output
+}
+
+#[cfg(target_os = "linux")]
+fn publishers_list(instance: Option<&str>, json: bool) -> Result<(), String> {
+    let paths = discover_engine_paths_for(instance).map_err(|error| error.to_string())?;
+    let trust = load_publisher_trust(&paths.config_dir)?;
+    let publishers = trust
+        .records()
+        .map(|record| PublisherInventoryItem {
+            key_id: record.key_id.clone(),
+            public_key: encode_hex(&record.public_key),
+            revoked: record.revoked,
+        })
+        .collect::<Vec<_>>();
+
+    if json {
+        let output = serde_json::json!({
+            "instance": paths.instance,
+            "file": paths.config_dir.join(PUBLISHER_TRUST_FILE_NAME),
+            "schema_version": PUBLISHER_TRUST_SCHEMA_VERSION,
+            "publishers": publishers,
+        });
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&output).map_err(|error| error.to_string())?
+        );
+    } else {
+        println!(
+            "Otya trusted publishers (instance: {})",
+            paths.instance.as_deref().unwrap_or("default")
+        );
+        println!(
+            "trust file: {}",
+            paths.config_dir.join(PUBLISHER_TRUST_FILE_NAME).display()
+        );
+        if publishers.is_empty() {
+            println!("No publisher keys are trusted.");
+        } else {
+            for publisher in publishers {
+                println!(
+                    "- {} [{}]",
+                    publisher.key_id,
+                    if publisher.revoked { "revoked" } else { "trusted" }
+                );
+                println!("  public key: {}", publisher.public_key);
+            }
+        }
+        println!("Publisher trust does not enable a module or grant capabilities.");
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn publishers_trust(public_key_hex: &str, instance: Option<&str>) -> Result<(), String> {
+    let public_key = parse_public_key_hex(public_key_hex)?;
+    let paths = discover_engine_paths_for(instance).map_err(|error| error.to_string())?;
+    let mut trust = load_publisher_trust(&paths.config_dir)?;
+    let key_id = trust
+        .trust_publisher(public_key)
+        .map_err(|error| error.to_string())?;
+
+    otya_engine_core::prepare_engine_config_directory(&paths)
+        .map_err(|error| format!("cannot prepare private publisher trust directory: {error}"))?;
+    let file = save_publisher_trust(&paths.config_dir, &trust)?;
+
+    println!("Trusted publisher {key_id} for this Otya installation.");
+    println!("trust file: {}", file.display());
+    println!("This does not enable a module or grant any module capabilities.");
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn publishers_revoke(key_id: &str, instance: Option<&str>) -> Result<(), String> {
+    let paths = discover_engine_paths_for(instance).map_err(|error| error.to_string())?;
+    let mut trust = load_publisher_trust(&paths.config_dir)?;
+    trust
+        .revoke_publisher(key_id)
+        .map_err(|error| error.to_string())?;
+
+    otya_engine_core::prepare_engine_config_directory(&paths)
+        .map_err(|error| format!("cannot prepare private publisher trust directory: {error}"))?;
+    let file = save_publisher_trust(&paths.config_dir, &trust)?;
+
+    println!("Revoked publisher {key_id} for this Otya installation.");
+    println!("trust file: {}", file.display());
+    println!("Future package verification with this publisher key will fail closed.");
+    Ok(())
 }
 
 #[cfg(target_os = "linux")]
@@ -2021,6 +2300,68 @@ fn worker_run(
         println!("Otya worker stopped gracefully.");
     }
     Ok(())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod publisher_trust_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    const TEST_PUBLIC_KEY: &str =
+        "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
+
+    fn private_temp_directory(label: &str) -> PathBuf {
+        let suffix = random_hex(8).expect("random suffix");
+        let path = std::env::temp_dir().join(format!(
+            "otya-publisher-trust-{label}-{}-{suffix}",
+            std::process::id()
+        ));
+        fs::create_dir(&path).expect("create temp directory");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700))
+            .expect("set private directory mode");
+        path
+    }
+
+    #[test]
+    fn parses_public_ed25519_key_and_rejects_bad_hex() {
+        let key = parse_public_key_hex(TEST_PUBLIC_KEY).expect("valid public key");
+        assert_eq!(encode_hex(&key), TEST_PUBLIC_KEY);
+        assert!(parse_public_key_hex("abcd").is_err());
+        assert!(parse_public_key_hex(&"z".repeat(64)).is_err());
+    }
+
+    #[test]
+    fn publisher_trust_persists_privately_and_revocation_survives_reload() {
+        let directory = private_temp_directory("roundtrip");
+        let public_key = parse_public_key_hex(TEST_PUBLIC_KEY).expect("valid public key");
+        let mut trust = TrustStore::new();
+        let key_id = trust.trust_publisher(public_key).expect("trust key");
+
+        let file = save_publisher_trust(&directory, &trust).expect("save trust file");
+        assert_eq!(
+            fs::metadata(&file)
+                .expect("publisher file metadata")
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+
+        let loaded = load_publisher_trust(&directory).expect("load trust file");
+        assert_eq!(loaded.records().count(), 1);
+        assert_eq!(loaded.records().next().expect("key").key_id, key_id);
+
+        let mut revoked = loaded;
+        revoked
+            .revoke_publisher(&key_id)
+            .expect("revoke publisher");
+        save_publisher_trust(&directory, &revoked).expect("save revoked key");
+
+        let reloaded = load_publisher_trust(&directory).expect("reload revoked trust");
+        assert!(reloaded.records().next().expect("revoked key").revoked);
+
+        fs::remove_dir_all(directory).expect("remove temp directory");
+    }
 }
 
 #[cfg(all(test, target_os = "linux"))]
