@@ -1081,7 +1081,10 @@ mod tests {
         fs::write(&outside, b"outside").expect("outside target should be created");
         symlink(&outside, staging.join("module.bin")).expect("symlink should be created");
         assert!(create_private_executable_file(&staging, "module.bin").is_err());
-        assert_eq!(fs::read(&outside).expect("outside target must remain"), b"outside");
+        assert_eq!(
+            fs::read(&outside).expect("outside target must remain"),
+            b"outside"
+        );
         fs::remove_dir_all(root).expect("remove test tree");
     }
 
