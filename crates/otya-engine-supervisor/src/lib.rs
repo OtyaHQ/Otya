@@ -750,8 +750,8 @@ mod tests {
     use std::{
         collections::BTreeMap,
         sync::{
-            Arc, Mutex, MutexGuard,
-            atomic::{AtomicU64, Ordering},
+            Arc, Barrier, Mutex, MutexGuard,
+            atomic::{AtomicU64, AtomicUsize, Ordering},
         },
     };
 
@@ -913,7 +913,11 @@ mod tests {
     struct EchoHandler;
 
     impl OperationHandler for EchoHandler {
-        fn execute(&self, operation: &OperationContext) -> Result<Value, HandlerFailure> {
+        fn execute(
+            &self,
+            operation: &OperationContext,
+            _control: &mut HandlerControl<'_, '_>,
+        ) -> Result<Value, HandlerFailure> {
             Ok(serde_json::json!({
                 "operation_id": operation.id(),
                 "attempt": operation.attempt(),
@@ -925,7 +929,11 @@ mod tests {
     struct RetryHandler;
 
     impl OperationHandler for RetryHandler {
-        fn execute(&self, _operation: &OperationContext) -> Result<Value, HandlerFailure> {
+        fn execute(
+            &self,
+            _operation: &OperationContext,
+            _control: &mut HandlerControl<'_, '_>,
+        ) -> Result<Value, HandlerFailure> {
             Err(HandlerFailure::retry_after(
                 "temporary local failure",
                 5_000,
@@ -1090,7 +1098,11 @@ mod tests {
     }
 
     impl OperationHandler for DelayedRetryHandler {
-        fn execute(&self, _operation: &OperationContext) -> Result<Value, HandlerFailure> {
+        fn execute(
+            &self,
+            _operation: &OperationContext,
+            _control: &mut HandlerControl<'_, '_>,
+        ) -> Result<Value, HandlerFailure> {
             self.clock.set(250);
             Err(HandlerFailure::retry_after(
                 "delayed transient failure",
@@ -1133,7 +1145,11 @@ mod tests {
     }
 
     impl OperationHandler for ExpiresFirstRun {
-        fn execute(&self, _operation: &OperationContext) -> Result<Value, HandlerFailure> {
+        fn execute(
+            &self,
+            _operation: &OperationContext,
+            _control: &mut HandlerControl<'_, '_>,
+        ) -> Result<Value, HandlerFailure> {
             if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
                 self.clock.set(30_100);
             }
@@ -1206,6 +1222,259 @@ mod tests {
             supervisor.tick(request(&allowed, &clock)).unwrap(),
             TickOutcome::Idle
         );
+    }
+
+    struct HeartbeatHandler {
+        clock: TestClock,
+    }
+
+    impl OperationHandler for HeartbeatHandler {
+        fn execute(
+            &self,
+            _operation: &OperationContext,
+            control: &mut HandlerControl<'_, '_>,
+        ) -> Result<Value, HandlerFailure> {
+            self.clock.set(20_000);
+            assert_eq!(control.checkpoint()?, CheckpointStatus::Continue);
+            self.clock.set(40_000);
+            Ok(serde_json::json!({"heartbeat": "renewed"}))
+        }
+    }
+
+    #[test]
+    fn cooperative_checkpoint_renews_lease_during_long_handler() {
+        let store = MemoryStore::default();
+        enqueue(&store, "job-1", "demo.heartbeat");
+        let clock = TestClock::new(100);
+
+        let mut supervisor = OperationSupervisor::new(&store);
+        supervisor
+            .register(
+                "demo.heartbeat",
+                std::iter::empty::<String>(),
+                HeartbeatHandler {
+                    clock: clock.clone(),
+                },
+            )
+            .expect("handler should register");
+
+        let allowed = grant(&["demo.heartbeat"], &[]);
+        let result = supervisor
+            .tick(request(&allowed, &clock))
+            .expect("renewed operation should complete after its original lease window");
+        let TickOutcome::Succeeded(operation) = result else {
+            panic!("heartbeat handler should succeed");
+        };
+        assert_eq!(operation.status(), OperationStatus::Succeeded);
+        assert_eq!(operation.updated_at_ms(), 40_000);
+    }
+
+    struct ConcurrentHandler {
+        barrier: Arc<Barrier>,
+        active: Arc<AtomicUsize>,
+        peak: Arc<AtomicUsize>,
+    }
+
+    impl OperationHandler for ConcurrentHandler {
+        fn execute(
+            &self,
+            _operation: &OperationContext,
+            _control: &mut HandlerControl<'_, '_>,
+        ) -> Result<Value, HandlerFailure> {
+            let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
+            self.peak.fetch_max(active, Ordering::SeqCst);
+            self.barrier.wait();
+            self.active.fetch_sub(1, Ordering::SeqCst);
+            Ok(serde_json::json!({"concurrent": true}))
+        }
+    }
+
+    #[test]
+    fn worker_runner_runs_only_the_configured_number_of_slots_concurrently() {
+        let store = MemoryStore::default();
+        enqueue(&store, "job-1", "demo.concurrent");
+        enqueue(&store, "job-2", "demo.concurrent");
+
+        let barrier = Arc::new(Barrier::new(2));
+        let active = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let mut supervisor = OperationSupervisor::new(&store);
+        supervisor
+            .register(
+                "demo.concurrent",
+                std::iter::empty::<String>(),
+                ConcurrentHandler {
+                    barrier: barrier.clone(),
+                    active: active.clone(),
+                    peak: peak.clone(),
+                },
+            )
+            .expect("handler should register");
+
+        let runner = WorkerRunner::new(WorkerRunnerConfig::new(2).unwrap());
+        let workers = [
+            WorkerLease {
+                worker_id: "worker-a",
+                lease_token: LEASE_TOKEN,
+            },
+            WorkerLease {
+                worker_id: "worker-b",
+                lease_token: LEASE_TOKEN_TWO,
+            },
+        ];
+        let clock = TestClock::new(100);
+        let allowed = grant(&["demo.concurrent"], &[]);
+        let report = runner
+            .run_batch(&supervisor, &allowed, &clock, &workers)
+            .expect("bounded batch should run");
+
+        assert_eq!(report.results().len(), 2);
+        assert_eq!(report.skipped_workers(), 0);
+        assert!(!report.shutdown_requested());
+        assert_eq!(peak.load(Ordering::SeqCst), 2);
+        assert!(report.results().iter().all(|result| matches!(
+            result.outcome(),
+            Ok(TickOutcome::Succeeded(_))
+        )));
+    }
+
+    struct StopDuringHandler {
+        shutdown: ShutdownHandle,
+    }
+
+    impl OperationHandler for StopDuringHandler {
+        fn execute(
+            &self,
+            _operation: &OperationContext,
+            control: &mut HandlerControl<'_, '_>,
+        ) -> Result<Value, HandlerFailure> {
+            self.shutdown.request_shutdown();
+            assert_eq!(control.checkpoint()?, CheckpointStatus::ShutdownRequested);
+            Err(HandlerFailure::retry_after("worker is shutting down", 1_000))
+        }
+    }
+
+    #[test]
+    fn worker_runner_stops_cooperatively_and_requeues_in_flight_work() {
+        let store = MemoryStore::default();
+        enqueue(&store, "job-1", "demo.stop");
+        let runner = WorkerRunner::new(WorkerRunnerConfig::new(2).unwrap());
+        let shutdown = runner.shutdown_handle();
+
+        let mut supervisor = OperationSupervisor::new(&store);
+        supervisor
+            .register(
+                "demo.stop",
+                std::iter::empty::<String>(),
+                StopDuringHandler {
+                    shutdown: shutdown.clone(),
+                },
+            )
+            .expect("handler should register");
+
+        let workers = [WorkerLease {
+            worker_id: "worker-stop",
+            lease_token: LEASE_TOKEN,
+        }];
+        let clock = TestClock::new(100);
+        let allowed = grant(&["demo.stop"], &[]);
+        let report = runner
+            .run_batch(&supervisor, &allowed, &clock, &workers)
+            .expect("worker batch should stop cleanly");
+
+        assert!(report.shutdown_requested());
+        assert_eq!(report.results().len(), 1);
+        assert!(matches!(
+            report.results()[0].outcome(),
+            Ok(TickOutcome::RetryScheduled(_))
+        ));
+
+        let queued = OperationQueue::new(&store)
+            .get("project.demo", "job-1")
+            .unwrap()
+            .unwrap();
+        assert_eq!(queued.status(), OperationStatus::Queued);
+        assert_eq!(queued.attempts(), 1);
+
+        let next_batch = runner
+            .run_batch(&supervisor, &allowed, &clock, &workers)
+            .expect("stopped runner should decline another batch");
+        assert!(next_batch.results().is_empty());
+        assert_eq!(next_batch.skipped_workers(), 1);
+    }
+
+    #[test]
+    fn worker_runner_enforces_batch_bounds_and_unique_credentials() {
+        let store = MemoryStore::default();
+        let supervisor = OperationSupervisor::new(&store);
+        let runner = WorkerRunner::new(WorkerRunnerConfig::new(1).unwrap());
+        let allowed = grant(&["demo.echo"], &[]);
+        let clock = TestClock::new(100);
+
+        let two_workers = [
+            WorkerLease {
+                worker_id: "worker-a",
+                lease_token: LEASE_TOKEN,
+            },
+            WorkerLease {
+                worker_id: "worker-b",
+                lease_token: LEASE_TOKEN_TWO,
+            },
+        ];
+        assert_eq!(
+            runner
+                .run_batch(&supervisor, &allowed, &clock, &two_workers)
+                .unwrap_err(),
+            SupervisorError::TooManyWorkers
+        );
+
+        let duplicate_tokens = [
+            WorkerLease {
+                worker_id: "worker-a",
+                lease_token: LEASE_TOKEN,
+            },
+            WorkerLease {
+                worker_id: "worker-b",
+                lease_token: LEASE_TOKEN,
+            },
+        ];
+        let parallel_runner = WorkerRunner::new(WorkerRunnerConfig::new(2).unwrap());
+        assert_eq!(
+            parallel_runner
+                .run_batch(&supervisor, &allowed, &clock, &duplicate_tokens)
+                .unwrap_err(),
+            SupervisorError::DuplicateLeaseToken
+        );
+    }
+
+    #[test]
+    fn shutdown_requested_before_a_batch_prevents_all_new_claims() {
+        let store = MemoryStore::default();
+        enqueue(&store, "job-1", "demo.echo");
+        let supervisor = OperationSupervisor::new(&store);
+        let runner = WorkerRunner::new(WorkerRunnerConfig::new(2).unwrap());
+        runner.shutdown_handle().request_shutdown();
+
+        let workers = [WorkerLease {
+            worker_id: "worker-a",
+            lease_token: LEASE_TOKEN,
+        }];
+        let allowed = grant(&["demo.echo"], &[]);
+        let clock = TestClock::new(100);
+        let report = runner
+            .run_batch(&supervisor, &allowed, &clock, &workers)
+            .unwrap();
+
+        assert!(report.shutdown_requested());
+        assert_eq!(report.skipped_workers(), 1);
+        assert!(report.results().is_empty());
+
+        let queued = OperationQueue::new(&store)
+            .get("project.demo", "job-1")
+            .unwrap()
+            .unwrap();
+        assert_eq!(queued.status(), OperationStatus::Queued);
+        assert_eq!(queued.attempts(), 0);
     }
 
     #[test]
