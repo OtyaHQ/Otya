@@ -12,7 +12,14 @@
 //! tokens from a cryptographically secure random source, and provide a
 //! trustworthy clock. Never construct grants directly from HTTP request data.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+};
 
 use otya_engine_core::Storage;
 use otya_engine_operations::{
@@ -185,10 +192,11 @@ impl OperationContext {
 ///
 /// A retry delay is a request, not a command: the supervisor clamps it to its
 /// configured maximum and the operation journal still enforces max_attempts.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct HandlerFailure {
     message: String,
     retry_after_ms: Option<u64>,
+    control_error: Option<OperationError>,
 }
 
 impl HandlerFailure {
@@ -196,6 +204,7 @@ impl HandlerFailure {
         Self {
             message: message.into(),
             retry_after_ms: None,
+            control_error: None,
         }
     }
 
@@ -203,23 +212,283 @@ impl HandlerFailure {
         Self {
             message: message.into(),
             retry_after_ms: Some(delay_ms),
+            control_error: None,
+        }
+    }
+
+    fn control(error: OperationError) -> Self {
+        Self {
+            message: "handler control operation failed".to_owned(),
+            retry_after_ms: None,
+            control_error: Some(error),
         }
     }
 }
 
-/// Implement this for a bounded unit of local application work.
+/// Implement this for a unit of local application work.
 ///
-/// Handlers must be deterministic about their own side effects and use the
-/// provider or downstream system's idempotency mechanism where available.
-/// The supervisor does not claim exactly-once external execution.
+/// Handlers with long-running loops must call `control.checkpoint()`
+/// regularly. Checkpoints renew the lease when due and let the handler
+/// cooperate with graceful shutdown. No runtime or async dependency is used.
+/// Handlers must use downstream idempotency for external side effects.
 pub trait OperationHandler: Send + Sync {
-    fn execute(&self, operation: &OperationContext) -> Result<Value, HandlerFailure>;
+    fn execute(
+        &self,
+        operation: &OperationContext,
+        control: &mut HandlerControl<'_, '_>,
+    ) -> Result<Value, HandlerFailure>;
+}
+
+/// A stop signal shared by the host, worker runner and in-flight handlers.
+#[derive(Clone, Debug, Default)]
+pub struct ShutdownHandle {
+    requested: Arc<AtomicBool>,
+}
+
+impl ShutdownHandle {
+    pub fn request_shutdown(&self) {
+        self.requested.store(true, Ordering::Release);
+    }
+
+    pub fn is_requested(&self) -> bool {
+        self.requested.load(Ordering::Acquire)
+    }
+}
+
+/// Result of a cooperative handler checkpoint.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CheckpointStatus {
+    Continue,
+    ShutdownRequested,
+}
+
+/// Cooperative execution controls for one leased operation.
+///
+/// Long-running handlers should call `checkpoint` regularly. It renews the
+/// lease approximately every third of its configured duration and signals
+/// when the host has requested graceful shutdown.
+pub struct HandlerControl<'a, 'storage> {
+    queue: &'a OperationQueue<'storage>,
+    scope: &'a str,
+    operation_id: &'a str,
+    worker_id: &'a str,
+    lease_token: &'a str,
+    clock: &'a dyn SupervisorClock,
+    shutdown: ShutdownHandle,
+    lease_duration_ms: u64,
+    heartbeat_interval_ms: u64,
+    next_heartbeat_at_ms: u64,
+}
+
+impl HandlerControl<'_, '_> {
+    /// Renew this operation's lease immediately.
+    pub fn heartbeat(&mut self) -> Result<(), HandlerFailure> {
+        let now_ms = self.clock.now_ms();
+        self.renew_at(now_ms).map_err(HandlerFailure::control)
+    }
+
+    /// Check for shutdown and renew the lease when a heartbeat is due.
+    pub fn checkpoint(&mut self) -> Result<CheckpointStatus, HandlerFailure> {
+        if self.shutdown.is_requested() {
+            return Ok(CheckpointStatus::ShutdownRequested);
+        }
+
+        let now_ms = self.clock.now_ms();
+        if now_ms >= self.next_heartbeat_at_ms {
+            self.renew_at(now_ms).map_err(HandlerFailure::control)?;
+        }
+
+        if self.shutdown.is_requested() {
+            Ok(CheckpointStatus::ShutdownRequested)
+        } else {
+            Ok(CheckpointStatus::Continue)
+        }
+    }
+
+    pub fn shutdown_requested(&self) -> bool {
+        self.shutdown.is_requested()
+    }
+
+    fn renew_at(&mut self, now_ms: u64) -> Result<(), OperationError> {
+        self.queue.renew_lease(
+            self.scope,
+            self.operation_id,
+            self.worker_id,
+            self.lease_token,
+            now_ms,
+            self.lease_duration_ms,
+        )?;
+        self.next_heartbeat_at_ms = now_ms.saturating_add(self.heartbeat_interval_ms);
+        Ok(())
+    }
+}
+
+/// A host-supplied worker identity and fresh lease token for one invocation.
+#[derive(Clone, Copy, Debug)]
+pub struct WorkerLease<'a> {
+    pub worker_id: &'a str,
+    pub lease_token: &'a str,
+}
+
+/// Bounds one synchronous worker batch. The runner uses standard-library
+/// scoped threads only and never creates more threads than this limit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorkerRunnerConfig {
+    max_concurrency: usize,
+}
+
+impl Default for WorkerRunnerConfig {
+    fn default() -> Self {
+        Self { max_concurrency: 1 }
+    }
+}
+
+impl WorkerRunnerConfig {
+    pub fn new(max_concurrency: usize) -> Result<Self, SupervisorError> {
+        if !(1..=64).contains(&max_concurrency) {
+            return Err(SupervisorError::InvalidWorkerConfiguration);
+        }
+        Ok(Self { max_concurrency })
+    }
+
+    pub fn max_concurrency(&self) -> usize {
+        self.max_concurrency
+    }
+}
+
+/// Outcome for one worker slot in a bounded batch.
+#[derive(Debug)]
+pub struct WorkerResult {
+    worker_id: String,
+    outcome: Result<TickOutcome, SupervisorError>,
+}
+
+impl WorkerResult {
+    pub fn worker_id(&self) -> &str {
+        &self.worker_id
+    }
+
+    pub fn outcome(&self) -> &Result<TickOutcome, SupervisorError> {
+        &self.outcome
+    }
+}
+
+/// Summary of one bounded batch. A host may start another batch with fresh
+/// lease tokens while shutdown has not been requested.
+#[derive(Debug)]
+pub struct WorkerBatchReport {
+    results: Vec<WorkerResult>,
+    skipped_workers: usize,
+    shutdown_requested: bool,
+}
+
+impl WorkerBatchReport {
+    pub fn results(&self) -> &[WorkerResult] {
+        &self.results
+    }
+
+    pub fn skipped_workers(&self) -> usize {
+        self.skipped_workers
+    }
+
+    pub fn shutdown_requested(&self) -> bool {
+        self.shutdown_requested
+    }
+}
+
+/// A bounded, synchronous worker runner.
+///
+/// `run_batch` executes at most `max_concurrency` invocations in parallel.
+/// Each slot handles at most one operation and supplies a fresh lease token.
+/// The host owns the outer scheduling loop and token generation.
+pub struct WorkerRunner {
+    config: WorkerRunnerConfig,
+    shutdown: ShutdownHandle,
+}
+
+impl WorkerRunner {
+    pub fn new(config: WorkerRunnerConfig) -> Self {
+        Self {
+            config,
+            shutdown: ShutdownHandle::default(),
+        }
+    }
+
+    pub fn config(&self) -> WorkerRunnerConfig {
+        self.config
+    }
+
+    pub fn shutdown_handle(&self) -> ShutdownHandle {
+        self.shutdown.clone()
+    }
+
+    pub fn run_batch(
+        &self,
+        supervisor: &OperationSupervisor<'_>,
+        grant: &ExecutionGrant,
+        clock: &dyn SupervisorClock,
+        workers: &[WorkerLease<'_>],
+    ) -> Result<WorkerBatchReport, SupervisorError> {
+        if workers.len() > self.config.max_concurrency {
+            return Err(SupervisorError::TooManyWorkers);
+        }
+
+        let mut worker_ids = BTreeSet::new();
+        let mut lease_tokens = BTreeSet::new();
+        for worker in workers {
+            validate_identifier("worker ID", worker.worker_id)?;
+            if !worker_ids.insert(worker.worker_id) {
+                return Err(SupervisorError::DuplicateWorkerIdentity);
+            }
+            if !lease_tokens.insert(worker.lease_token) {
+                return Err(SupervisorError::DuplicateLeaseToken);
+            }
+        }
+
+        let (results, started) = thread::scope(|scope| {
+            let mut handles = Vec::new();
+            for worker in workers {
+                if self.shutdown.is_requested() {
+                    break;
+                }
+
+                let request = TickRequest {
+                    grant,
+                    worker_id: worker.worker_id,
+                    lease_token: worker.lease_token,
+                    clock,
+                    shutdown: self.shutdown.clone(),
+                };
+                let worker_id = worker.worker_id.to_owned();
+                handles.push((worker_id, scope.spawn(move || supervisor.tick(request))));
+            }
+
+            let started = handles.len();
+            let results = handles
+                .into_iter()
+                .map(|(worker_id, handle)| {
+                    let outcome = handle
+                        .join()
+                        .unwrap_or(Err(SupervisorError::WorkerPanicked));
+                    WorkerResult { worker_id, outcome }
+                })
+                .collect::<Vec<_>>();
+            (results, started)
+        });
+
+        Ok(WorkerBatchReport {
+            results,
+            skipped_workers: workers.len().saturating_sub(started),
+            shutdown_requested: self.shutdown.is_requested(),
+        })
+    }
 }
 
 /// The one item of work observed by a single supervisor poll.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TickOutcome {
     Idle,
+    ShutdownRequested,
     Succeeded(Operation),
     RetryScheduled(Operation),
     Failed(Operation),
@@ -235,12 +504,13 @@ pub trait SupervisorClock: Send + Sync {
 }
 
 /// Parameters supplied by the authenticated local host for one poll.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct TickRequest<'a> {
     pub grant: &'a ExecutionGrant,
     pub worker_id: &'a str,
     pub lease_token: &'a str,
     pub clock: &'a dyn SupervisorClock,
+    pub shutdown: ShutdownHandle,
 }
 
 /// Typed configuration, registration and journal errors.
@@ -254,6 +524,16 @@ pub enum SupervisorError {
     InvalidIdentifier(&'static str),
     #[error("an operation handler for this kind is already registered")]
     DuplicateHandler,
+    #[error("worker concurrency must be between 1 and 64")]
+    InvalidWorkerConfiguration,
+    #[error("worker batch exceeds the configured concurrency limit")]
+    TooManyWorkers,
+    #[error("worker IDs must be unique within a batch")]
+    DuplicateWorkerIdentity,
+    #[error("lease tokens must be unique within a batch")]
+    DuplicateLeaseToken,
+    #[error("a worker thread panicked while executing an operation")]
+    WorkerPanicked,
 }
 
 /// One registered handler and its installation-wide capability requirements.
@@ -336,6 +616,9 @@ impl<'a> OperationSupervisor<'a> {
     /// authorization. The lease token must be generated by a CSPRNG and must
     /// not be reused for another claim.
     pub fn tick(&self, request: TickRequest<'_>) -> Result<TickOutcome, SupervisorError> {
+        if request.shutdown.is_requested() {
+            return Ok(TickOutcome::ShutdownRequested);
+        }
         let claimed_at_ms = request.clock.now_ms();
         let eligible_kinds: Vec<String> = self
             .handlers
@@ -349,6 +632,10 @@ impl<'a> OperationSupervisor<'a> {
             })
             .map(|(kind, _)| kind.clone())
             .collect();
+
+        if request.shutdown.is_requested() {
+            return Ok(TickOutcome::ShutdownRequested);
+        }
 
         let operation = match self.queue.claim_next_for_kinds(
             request.grant.scope(),
@@ -370,7 +657,20 @@ impl<'a> OperationSupervisor<'a> {
             .expect("filtered claim must match a registered eligible handler");
 
         let context = OperationContext::from_operation(&operation);
-        match entry.handler.execute(&context) {
+        let mut control = HandlerControl {
+            queue: &self.queue,
+            scope: operation.scope(),
+            operation_id: operation.id(),
+            worker_id: request.worker_id,
+            lease_token: request.lease_token,
+            clock: request.clock,
+            shutdown: request.shutdown,
+            lease_duration_ms: self.config.lease_duration_ms,
+            heartbeat_interval_ms: (self.config.lease_duration_ms / 3).max(1),
+            next_heartbeat_at_ms: claimed_at_ms
+                .saturating_add((self.config.lease_duration_ms / 3).max(1)),
+        };
+        match entry.handler.execute(&context, &mut control) {
             Ok(result) => {
                 let completed_at_ms = request.clock.now_ms();
                 let completed = self.queue.complete(
@@ -384,6 +684,9 @@ impl<'a> OperationSupervisor<'a> {
                 Ok(TickOutcome::Succeeded(completed))
             }
             Err(failure) => {
+                if let Some(error) = failure.control_error {
+                    return Err(SupervisorError::Operation(error));
+                }
                 let failed_at_ms = request.clock.now_ms();
                 let message = safe_failure_message(&failure.message);
                 let retry_at_ms = failure
@@ -599,6 +902,7 @@ mod tests {
             worker_id: "worker-one",
             lease_token,
             clock,
+            shutdown: ShutdownHandle::default(),
         }
     }
 
