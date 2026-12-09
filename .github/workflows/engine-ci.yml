@@ -84,6 +84,128 @@ jobs:
           test -f "$STORAGE_DB_PATH"
           test "$(stat -c '%a' "$STORAGE_DB_PATH")" = "600"
 
+          cargo run -p otya-engine-cli -- paths --instance ci-worker --create --json
+          cargo run -p otya-engine-cli -- modules list --instance ci-worker --json
+
+          PUBLISHER_KEY="d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+          cargo run -p otya-engine-cli -- packages ledger --instance ci-worker --initialize --json | grep -Fq '"installed": ['
+          VERIFY_MANIFEST="${RUNNER_TEMP}/otya-untrusted-module.toml"
+          VERIFY_EXECUTABLE="${RUNNER_TEMP}/otya-untrusted-module.bin"
+          VERIFY_LOG="${RUNNER_TEMP}/otya-package-verification.log"
+          printf 'untrusted test executable\\n' > "$VERIFY_EXECUTABLE"
+          python3 - "$VERIFY_MANIFEST" <<'PY'
+          import sys
+          from pathlib import Path
+          manifest = """signing_key_id = "ed25519:0000000000000000000000000000000000000000000000000000000000000000"
+          signature = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+          [manifest]
+          format_version = 1
+          module_id = "org.otya.ci.package"
+          name = "CI Untrusted Package"
+          module_version = "1.0.0"
+          release_sequence = 1
+          module_api_version = 1
+          executable_sha256 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+          [[manifest.operations]]
+          kind = "org.otya.ci.package.run"
+          required_capabilities = []
+          """
+          Path(sys.argv[1]).write_text(manifest, encoding="utf-8")
+          PY
+          if cargo run -p otya-engine-cli -- packages verify --manifest "$VERIFY_MANIFEST" --executable "$VERIFY_EXECUTABLE" --instance ci-worker >"$VERIFY_LOG" 2>&1; then
+            echo "package verification unexpectedly trusted an unknown publisher" >&2
+            cat "$VERIFY_LOG"
+            exit 1
+          fi
+          grep -Fq "publisher key is not trusted" "$VERIFY_LOG"
+          VERIFY_CONTAINER="${RUNNER_TEMP}/otya-untrusted-module.otpkg"
+          INSTALL_LOG="${RUNNER_TEMP}/otya-package-install.log"
+          python3 - "$VERIFY_MANIFEST" "$VERIFY_EXECUTABLE" "$VERIFY_CONTAINER" <<'PY'
+          import sys
+          from pathlib import Path
+          manifest = Path(sys.argv[1]).read_bytes()
+          executable = Path(sys.argv[2]).read_bytes()
+          container = b"OTYAPKG1" + len(manifest).to_bytes(4, "big") + len(executable).to_bytes(8, "big") + manifest + executable
+          Path(sys.argv[3]).write_bytes(container)
+          PY
+          if cargo run -p otya-engine-cli -- packages install --file "$VERIFY_CONTAINER" --instance ci-worker >"$INSTALL_LOG" 2>&1; then
+            echo "package installer unexpectedly accepted an unknown publisher" >&2
+            cat "$INSTALL_LOG"
+            exit 1
+          fi
+          grep -Fq "publisher key is not trusted" "$INSTALL_LOG"
+          cargo run -p otya-engine-cli -- packages ledger --instance ci-worker --json | grep -Fq '"installed": []'
+          cargo run -p otya-engine-cli -- publishers list --instance ci-worker --json
+          PUBLISHER_OUTPUT="$(cargo run -p otya-engine-cli -- publishers trust --public-key "$PUBLISHER_KEY" --instance ci-worker)"
+          printf '%s\n' "$PUBLISHER_OUTPUT"
+          PUBLISHER_ID="$(printf '%s\n' "$PUBLISHER_OUTPUT" | sed -n 's/^Trusted publisher \([^ ]*\) for this Otya installation\.$/\1/p')"
+          test -n "$PUBLISHER_ID"
+          PUBLISHER_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/otya-engine/instances/ci-worker/publishers.toml"
+          test -f "$PUBLISHER_FILE"
+          test "$(stat -c '%a' "$PUBLISHER_FILE")" = "600"
+          cargo run -p otya-engine-cli -- publishers revoke "$PUBLISHER_ID" --instance ci-worker
+          cargo run -p otya-engine-cli -- publishers list --instance ci-worker --json | grep -q '"revoked": true'
+          if cargo run -p otya-engine-cli -- worker enqueue-health-check --config "$STORAGE_CONFIG" --instance ci-worker --json; then
+            echo "worker unexpectedly accepted a disabled module" >&2
+            exit 1
+          fi
+          if cargo run -p otya-engine-cli -- modules grant org.otya.engine.health --capability payments.transfer --instance ci-worker; then
+            echo "module unexpectedly accepted an unrequested capability" >&2
+            exit 1
+          fi
+          cargo run -p otya-engine-cli -- modules enable org.otya.engine.health --instance ci-worker
+          MODULE_POLICY="${XDG_CONFIG_HOME:-$HOME/.config}/otya-engine/instances/ci-worker/modules.toml"
+          test -f "$MODULE_POLICY"
+          test "$(stat -c '%a' "$MODULE_POLICY")" = "600"
+          cargo run -p otya-engine-cli -- modules list --instance ci-worker --json
+          cargo run -p otya-engine-cli -- worker enqueue-health-check --config "$STORAGE_CONFIG" --instance ci-worker --json
+          cargo run -p otya-engine-cli -- worker run --config "$STORAGE_CONFIG" --instance ci-worker --once --json
+          cargo run -p otya-engine-cli -- worker status --instance ci-worker --json
+
+          WORKER_LOG="${RUNNER_TEMP}/otya-worker-run.log"
+          ./target/debug/otya worker run --config "$STORAGE_CONFIG" --instance ci-worker --poll-interval-ms 200 >"$WORKER_LOG" 2>&1 &
+          WORKER_PID=$!
+          RUNNING=0
+          for attempt in $(seq 1 50); do
+            if ./target/debug/otya worker status --instance ci-worker --json | grep -q '"status": "running"'; then
+              RUNNING=1
+              break
+            fi
+            if ! kill -0 "$WORKER_PID" 2>/dev/null; then
+              cat "$WORKER_LOG"
+              echo "worker exited before reporting running" >&2
+              exit 1
+            fi
+            sleep 0.1
+          done
+          if [ "$RUNNING" != "1" ]; then
+            cat "$WORKER_LOG"
+            kill "$WORKER_PID" 2>/dev/null || true
+            wait "$WORKER_PID" || true
+            echo "worker did not become ready" >&2
+            exit 1
+          fi
+          ./target/debug/otya worker stop --instance ci-worker --json
+          STOPPED=0
+          for attempt in $(seq 1 50); do
+            if ./target/debug/otya worker status --instance ci-worker --json | grep -q '"status": "stopped"'; then
+              STOPPED=1
+              break
+            fi
+            sleep 0.1
+          done
+          if [ "$STOPPED" != "1" ]; then
+            cat "$WORKER_LOG"
+            kill "$WORKER_PID" 2>/dev/null || true
+            wait "$WORKER_PID" || true
+            echo "worker did not stop gracefully" >&2
+            exit 1
+          fi
+          wait "$WORKER_PID"
+          cat "$WORKER_LOG"
+
       - name: Validate example configuration
         run: cargo run -p otya-engine-cli -- config validate --file examples/otya-engine.toml
 

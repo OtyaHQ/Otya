@@ -1,13 +1,14 @@
 #![cfg(target_os = "linux")]
 
 use std::{
+    fs::File,
     io::{self, Write},
     os::fd::OwnedFd,
     path::{Component, Path, PathBuf},
 };
 
 use rustix::{
-    fs::{AtFlags, Mode, OFlags, fchmod, fstat, fsync, mkdirat, open, openat, unlinkat},
+    fs::{AtFlags, Mode, OFlags, fchmod, fstat, fsync, mkdirat, open, openat, renameat, unlinkat},
     io::Errno,
     process::geteuid,
 };
@@ -65,6 +66,8 @@ pub enum SecureFsError {
     InvalidFileName(String),
     #[error("configuration file already exists and was not changed: {0}")]
     FileAlreadyExists(PathBuf),
+    #[error("managed directory entry already exists and was not changed: {0}")]
+    EntryAlreadyExists(PathBuf),
     #[error("managed file is not a regular file: {0}")]
     NotRegularFile(PathBuf),
     #[error(
@@ -90,6 +93,220 @@ pub enum SecureFsError {
         #[source]
         source: io::Error,
     },
+}
+
+/// Prepare one absolute operator-owned directory with mode 0700.
+pub fn prepare_private_directory(path: &Path) -> Result<PreparedDirectory, SecureFsError> {
+    if geteuid().is_root() {
+        return Err(SecureFsError::RunningAsRoot);
+    }
+    ensure_private_directory("private package directory", path)
+}
+
+/// Durably sync the entries of one verified private directory.
+pub fn sync_private_directory(path: &Path) -> Result<(), SecureFsError> {
+    if geteuid().is_root() {
+        return Err(SecureFsError::RunningAsRoot);
+    }
+    let (directory_fd, _, _) = open_verified_private_directory(path)?;
+    fsync(&directory_fd).map_err(|error| io_error("sync private directory entries", path, error))
+}
+
+/// Exclusively create one private child directory without following symlinks.
+pub fn create_private_subdirectory(parent: &Path, name: &str) -> Result<PathBuf, SecureFsError> {
+    if geteuid().is_root() {
+        return Err(SecureFsError::RunningAsRoot);
+    }
+    validate_file_name(name)?;
+    let (parent_fd, _, _) = open_verified_private_directory(parent)?;
+    let path = parent.join(name);
+    match mkdirat(&parent_fd, name, Mode::from_raw_mode(0o700)) {
+        Ok(()) => {}
+        Err(error) if error == Errno::EXIST => {
+            return Err(SecureFsError::EntryAlreadyExists(path));
+        }
+        Err(error) => return Err(io_error("create private subdirectory", &path, error)),
+    }
+    let child_fd = openat(
+        &parent_fd,
+        name,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC | OFlags::NOFOLLOW,
+        Mode::empty(),
+    )
+    .map_err(|error| io_error("open created subdirectory", &path, error))?;
+    let metadata =
+        fstat(&child_fd).map_err(|error| io_error("inspect created subdirectory", &path, error))?;
+    if metadata.st_mode & 0o170000 != 0o040000 {
+        return Err(SecureFsError::Io {
+            operation: "validate created directory type",
+            path,
+            source: io::Error::from_raw_os_error(20),
+        });
+    }
+    let expected_uid = geteuid().as_raw() as u64;
+    let owner_uid = u64::from(metadata.st_uid);
+    if owner_uid != expected_uid {
+        return Err(SecureFsError::WrongOwner {
+            path,
+            expected_uid,
+            actual_uid: owner_uid,
+        });
+    }
+    fchmod(&child_fd, Mode::from_raw_mode(0o700))
+        .map_err(|error| io_error("secure created subdirectory", &path, error))?;
+    fsync(&parent_fd).map_err(|error| io_error("sync new subdirectory parent", &path, error))?;
+    Ok(path)
+}
+
+/// Create a non-executable staging file and return its already-open descriptor.
+/// The caller must write, verify and then seal it before publishing its directory.
+pub fn create_private_executable_file(
+    directory: &Path,
+    file_name: &str,
+) -> Result<File, SecureFsError> {
+    if geteuid().is_root() {
+        return Err(SecureFsError::RunningAsRoot);
+    }
+    validate_file_name(file_name)?;
+    let (directory_fd, _, _) = open_verified_private_directory(directory)?;
+    let path = directory.join(file_name);
+    let fd = match openat(
+        &directory_fd,
+        file_name,
+        OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC | OFlags::NOFOLLOW,
+        Mode::from_raw_mode(0o600),
+    ) {
+        Ok(file) => file,
+        Err(error) if error == Errno::EXIST => {
+            return Err(SecureFsError::FileAlreadyExists(path));
+        }
+        Err(error) => return Err(io_error("create non-executable staging file", &path, error)),
+    };
+    let metadata =
+        fstat(&fd).map_err(|error| io_error("inspect staging executable", &path, error))?;
+    if metadata.st_mode & 0o170000 != 0o100000 {
+        return Err(SecureFsError::NotRegularFile(path));
+    }
+    if u64::from(metadata.st_uid) != geteuid().as_raw() as u64 {
+        return Err(SecureFsError::WrongFileOwner {
+            path,
+            expected_uid: geteuid().as_raw() as u64,
+            actual_uid: u64::from(metadata.st_uid),
+        });
+    }
+    fchmod(&fd, Mode::from_raw_mode(0o600))
+        .map_err(|error| io_error("secure non-executable staging file", &path, error))?;
+    Ok(File::from(fd))
+}
+
+/// Seal a verified payload as owner-readable/executable and non-writable.
+pub fn seal_private_executable_file(file: &File, path: &Path) -> Result<(), SecureFsError> {
+    if geteuid().is_root() {
+        return Err(SecureFsError::RunningAsRoot);
+    }
+    let metadata =
+        fstat(file).map_err(|error| io_error("inspect verified executable", path, error))?;
+    if metadata.st_mode & 0o170000 != 0o100000 {
+        return Err(SecureFsError::NotRegularFile(path.to_path_buf()));
+    }
+    let expected_uid = geteuid().as_raw() as u64;
+    let owner_uid = u64::from(metadata.st_uid);
+    if owner_uid != expected_uid {
+        return Err(SecureFsError::WrongFileOwner {
+            path: path.to_path_buf(),
+            expected_uid,
+            actual_uid: owner_uid,
+        });
+    }
+    fchmod(file, Mode::from_raw_mode(0o500))
+        .map_err(|error| io_error("seal verified executable permissions", path, error))?;
+    file.sync_all().map_err(|error| SecureFsError::Io {
+        operation: "sync verified executable",
+        path: path.to_path_buf(),
+        source: error,
+    })?;
+    Ok(())
+}
+
+/// Atomically publish a private staging directory at an absent version name.
+/// The parent directory is retained by descriptor for the complete operation.
+pub fn publish_private_subdirectory(
+    parent: &Path,
+    staging_name: &str,
+    final_name: &str,
+) -> Result<PathBuf, SecureFsError> {
+    if geteuid().is_root() {
+        return Err(SecureFsError::RunningAsRoot);
+    }
+    validate_file_name(staging_name)?;
+    validate_file_name(final_name)?;
+    if staging_name == final_name {
+        return Err(SecureFsError::InvalidFileName(final_name.to_owned()));
+    }
+    let (parent_fd, _, _) = open_verified_private_directory(parent)?;
+    let staging_path = parent.join(staging_name);
+    let staging_fd = openat(
+        &parent_fd,
+        staging_name,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC | OFlags::NOFOLLOW,
+        Mode::empty(),
+    )
+    .map_err(|error| {
+        io_error(
+            "open staging directory for publication",
+            &staging_path,
+            error,
+        )
+    })?;
+    let metadata = fstat(&staging_fd).map_err(|error| {
+        io_error(
+            "inspect staging directory for publication",
+            &staging_path,
+            error,
+        )
+    })?;
+    if metadata.st_mode & 0o170000 != 0o040000 {
+        return Err(SecureFsError::Io {
+            operation: "validate staging directory type",
+            path: staging_path,
+            source: io::Error::from_raw_os_error(20),
+        });
+    }
+    let expected_uid = geteuid().as_raw() as u64;
+    let owner_uid = u64::from(metadata.st_uid);
+    if owner_uid != expected_uid {
+        return Err(SecureFsError::WrongOwner {
+            path: staging_path,
+            expected_uid,
+            actual_uid: owner_uid,
+        });
+    }
+    fchmod(&staging_fd, Mode::from_raw_mode(0o700))
+        .map_err(|error| io_error("secure staging directory", &staging_path, error))?;
+
+    let final_path = parent.join(final_name);
+    match openat(
+        &parent_fd,
+        final_name,
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC | OFlags::NOFOLLOW,
+        Mode::empty(),
+    ) {
+        Ok(_) => return Err(SecureFsError::EntryAlreadyExists(final_path)),
+        Err(error) if error == Errno::NOENT => {}
+        Err(error) => {
+            return Err(io_error(
+                "inspect final version directory",
+                &final_path,
+                error,
+            ));
+        }
+    }
+
+    renameat(&parent_fd, staging_name, &parent_fd, final_name)
+        .map_err(|error| io_error("publish verified module directory", &final_path, error))?;
+    fsync(&parent_fd)
+        .map_err(|error| io_error("sync published module directory", &final_path, error))?;
+    Ok(final_path)
 }
 
 /// Create the operator's private directories or verify that existing ones are safe.
@@ -196,6 +413,12 @@ fn open_verified_private_directory(path: &Path) -> Result<(OwnedFd, bool, bool),
                         ));
                     }
                 };
+
+                if created {
+                    fsync(&current).map_err(|error| {
+                        io_error("sync newly created directory parent", path, error)
+                    })?;
+                }
 
                 let metadata =
                     fstat(&next).map_err(|error| io_error("inspect directory", path, error))?;
@@ -334,6 +557,108 @@ pub fn create_private_file(
     Ok(file_path)
 }
 
+/// Atomically create or replace an operator-owned private file.
+///
+/// The target is checked without following symlinks. New contents are written
+/// and synced to a unique mode-0600 sibling before an atomic rename publishes
+/// them. The parent directory is opened and retained by descriptor throughout.
+pub fn replace_private_file(
+    directory: &Path,
+    file_name: &str,
+    contents: &[u8],
+) -> Result<PathBuf, SecureFsError> {
+    if geteuid().is_root() {
+        return Err(SecureFsError::RunningAsRoot);
+    }
+    validate_file_name(file_name)?;
+
+    let (directory_fd, _, _) = open_verified_private_directory(directory)?;
+    let file_path = directory.join(file_name);
+    let expected_uid = geteuid().as_raw() as u64;
+
+    match openat(
+        &directory_fd,
+        file_name,
+        OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+        Mode::empty(),
+    ) {
+        Ok(existing_fd) => {
+            let metadata = fstat(&existing_fd)
+                .map_err(|error| io_error("inspect replacement target", &file_path, error))?;
+            if metadata.st_mode & 0o170000 != 0o100000 {
+                return Err(SecureFsError::NotRegularFile(file_path));
+            }
+            let owner_uid = u64::from(metadata.st_uid);
+            if owner_uid != expected_uid {
+                return Err(SecureFsError::WrongFileOwner {
+                    path: file_path,
+                    expected_uid,
+                    actual_uid: owner_uid,
+                });
+            }
+            fchmod(&existing_fd, Mode::from_raw_mode(0o600))
+                .map_err(|error| io_error("secure replacement target", &file_path, error))?;
+        }
+        Err(error) if error == Errno::NOENT => {}
+        Err(error) => return Err(io_error("inspect replacement target", &file_path, error)),
+    }
+
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let temporary_name = format!(".{file_name}.tmp-{}-{nonce}", std::process::id());
+    validate_file_name(&temporary_name)?;
+    let temporary_path = directory.join(&temporary_name);
+    let temporary_fd = openat(
+        &directory_fd,
+        temporary_name.as_str(),
+        OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC | OFlags::NOFOLLOW,
+        Mode::from_raw_mode(0o600),
+    )
+    .map_err(|error| io_error("create replacement temporary file", &temporary_path, error))?;
+
+    let mut temporary_file = std::fs::File::from(temporary_fd);
+    let write_result = (|| -> io::Result<()> {
+        fchmod(&temporary_file, Mode::from_raw_mode(0o600)).map_err(io::Error::from)?;
+        temporary_file.write_all(contents)?;
+        temporary_file.sync_all()
+    })();
+    if let Err(write_error) = write_result {
+        drop(temporary_file);
+        return match unlinkat(&directory_fd, temporary_name.as_str(), AtFlags::empty()) {
+            Ok(()) => Err(SecureFsError::Io {
+                operation: "write replacement file",
+                path: temporary_path,
+                source: write_error,
+            }),
+            Err(cleanup_error) => Err(SecureFsError::FileWriteCleanup {
+                path: temporary_path,
+                write_error,
+                cleanup_error: cleanup_error.into(),
+            }),
+        };
+    }
+    drop(temporary_file);
+
+    if let Err(error) = renameat(
+        &directory_fd,
+        temporary_name.as_str(),
+        &directory_fd,
+        file_name,
+    ) {
+        let _ = unlinkat(&directory_fd, temporary_name.as_str(), AtFlags::empty());
+        return Err(io_error(
+            "atomically publish replacement file",
+            &file_path,
+            error,
+        ));
+    }
+    fsync(&directory_fd)
+        .map_err(|error| io_error("sync replacement parent directory", &file_path, error))?;
+    Ok(file_path)
+}
+
 /// Open an existing operator-owned regular file without following symlinks.
 ///
 /// The parent directory is verified with the same no-follow descriptor walk as
@@ -451,6 +776,51 @@ mod tests {
                 & 0o777,
             0o600
         );
+    }
+
+    #[test]
+    fn atomically_replaces_private_file_and_preserves_owner_only_mode() {
+        if geteuid().is_root() {
+            return;
+        }
+        let root = temporary_root("atomic-replace");
+        let config_dir = root.join("config");
+        ensure_private_directory("configuration", &config_dir)
+            .expect("config directory should be prepared");
+        let path = create_private_file(&config_dir, "modules.toml", b"old = true\n")
+            .expect("initial file should be created");
+        replace_private_file(&config_dir, "modules.toml", b"new = true\n")
+            .expect("private file should be replaced");
+        assert_eq!(
+            fs::read(&path).expect("replacement should be readable"),
+            b"new = true\n"
+        );
+        assert_eq!(
+            fs::metadata(&path)
+                .expect("metadata should exist")
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+        fs::remove_dir_all(root).expect("test directory should be removed");
+    }
+
+    #[test]
+    fn atomic_replace_refuses_symlink_targets() {
+        if geteuid().is_root() {
+            return;
+        }
+        let root = temporary_root("atomic-symlink");
+        let config_dir = root.join("config");
+        ensure_private_directory("configuration", &config_dir)
+            .expect("config directory should be prepared");
+        let target = root.join("outside");
+        fs::write(&target, b"keep").expect("target should be written");
+        symlink(&target, config_dir.join("modules.toml")).expect("symlink should be created");
+        assert!(replace_private_file(&config_dir, "modules.toml", b"replace").is_err());
+        assert_eq!(fs::read(&target).expect("target should remain"), b"keep");
+        fs::remove_dir_all(root).expect("test directory should be removed");
     }
 
     #[test]
@@ -656,5 +1026,84 @@ mod tests {
         }
         let result = ensure_private_directory("data", Path::new("relative/otya-engine"));
         assert!(matches!(result, Err(SecureFsError::PathNotAbsolute(_))));
+    }
+
+    #[test]
+    fn stages_payload_non_executable_then_seals_and_publishes_private_version() {
+        if geteuid().is_root() {
+            return;
+        }
+
+        let root = temporary_root("module-publication");
+        let modules = root.join("modules");
+        prepare_private_directory(&modules).expect("module root should be private");
+        let module = create_private_subdirectory(&modules, "org.otya.example")
+            .expect("module directory should be created");
+        let staging = create_private_subdirectory(&module, ".staging-test")
+            .expect("staging directory should be created");
+        let executable_path = staging.join("module.bin");
+        let mut executable = create_private_executable_file(&staging, "module.bin")
+            .expect("staging executable file should be created");
+        executable
+            .write_all(b"verified module bytes")
+            .expect("write staged bytes");
+        assert_eq!(
+            fs::metadata(&executable_path)
+                .expect("staging metadata")
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600,
+            "staged content must not be executable before verification"
+        );
+        seal_private_executable_file(&executable, &executable_path)
+            .expect("verified executable should be sealed");
+        assert_eq!(
+            fs::metadata(&executable_path)
+                .expect("sealed metadata")
+                .permissions()
+                .mode()
+                & 0o777,
+            0o500
+        );
+        drop(executable);
+        create_private_file(&staging, "manifest.toml", b"signed manifest")
+            .expect("signed manifest should be stored privately");
+
+        let final_dir = publish_private_subdirectory(&module, ".staging-test", "release-1-abcd")
+            .expect("staging directory should be atomically published");
+        assert!(final_dir.join("module.bin").is_file());
+        assert!(final_dir.join("manifest.toml").is_file());
+
+        let second_stage = create_private_subdirectory(&module, ".staging-second")
+            .expect("second stage should be created");
+        assert!(matches!(
+            publish_private_subdirectory(&module, ".staging-second", "release-1-abcd"),
+            Err(SecureFsError::EntryAlreadyExists(_))
+        ));
+        fs::remove_dir_all(second_stage).expect("remove second stage");
+        fs::remove_dir_all(root).expect("remove test tree");
+    }
+
+    #[test]
+    fn refuses_symlinked_staging_executable() {
+        if geteuid().is_root() {
+            return;
+        }
+
+        let root = temporary_root("module-symlink");
+        let modules = root.join("modules");
+        prepare_private_directory(&modules).expect("module root should be private");
+        let staging = create_private_subdirectory(&modules, ".staging-link")
+            .expect("staging directory should be created");
+        let outside = root.join("outside.bin");
+        fs::write(&outside, b"outside").expect("outside target should be created");
+        symlink(&outside, staging.join("module.bin")).expect("symlink should be created");
+        assert!(create_private_executable_file(&staging, "module.bin").is_err());
+        assert_eq!(
+            fs::read(&outside).expect("outside target must remain"),
+            b"outside"
+        );
+        fs::remove_dir_all(root).expect("remove test tree");
     }
 }

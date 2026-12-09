@@ -90,6 +90,16 @@ Current initial commands:
 - `otya config validate --file FILE`
 - `otya storage init --config FILE` (explicitly initializes the configured SQLite database)
 - `otya storage check --config FILE` (checks an existing database without creating a missing file or applying migrations)
+- `otya worker self-check [--config FILE] [--instance NAME] [--json]` (queues and executes one bounded local SQLite health-check operation)
+- `otya worker enqueue-health-check [--config FILE] [--instance NAME] [--json]` (adds a durable local health-check operation for the worker to process)
+- `otya worker run [--config FILE] [--instance NAME] [--poll-interval-ms 1000] [--max-concurrency 1]` (runs the Linux worker in the foreground until stopped by `worker stop`, SIGINT or SIGTERM; use `--once` for one batch)
+- `otya worker status [--instance NAME] [--json]`
+- `otya worker stop [--instance NAME] [--json]` (requests cooperative shutdown)
+- `otya modules list [--instance NAME] [--json]` (lists compiled modules, saved approvals and executable operations)
+- `otya modules enable MODULE_ID [--instance NAME]` and `otya modules disable MODULE_ID [--instance NAME]`
+- `otya modules grant MODULE_ID --capability CAPABILITY [--instance NAME]` and `otya modules revoke MODULE_ID --capability CAPABILITY [--instance NAME]`
+
+The Linux worker runs in the foreground and polls the durable SQLite journal in bounded batches. Handler registration uses otya-engine-modules: each compiled module declares operation kinds and requested capabilities, while a separate host-owned approval enables it and approves a subset of those capabilities. Each module gets its own queue scope, and an operation is claimable only when all its required capabilities are approved. The Linux CLI persists approvals per installation in modules.toml; missing approvals default to disabled. Enable/disable and capability grant/revoke are explicit operator actions. The CLI currently compiles only the first-party health module. The new experimental otya-engine-module-protocol crate defines bounded authenticated IPC for a future module child process, but the launcher, package verification and OS sandbox are not implemented. Dynamic loading and sandboxing of third-party binaries or scripts are not available; in-process module code must be trusted. See [Module Process Boundary](MODULE_PROCESS_BOUNDARY.md), [Module Operations](MODULE_OPERATIONS.md), [Module Security Model](MODULE_SECURITY_MODEL.md) and the user-systemd template in packaging/linux/systemd-user/otya-engine.service.
 
 The paths command is read-only by default. An explicit `--create` action prepares owner-only directories for the selected local installation. On Linux this operation refuses root execution, rejects symlinked path components and unsafe parent directories, verifies final-directory ownership and applies mode 0700. It does not write or overwrite configuration files. Separately, `otya config init` prepares only the config directory and exclusively creates `otya-engine.toml` with mode 0600. It refuses to overwrite any existing file (including a symlink) and does not follow symlinked parent components. See [Configuration Lifecycle](CONFIGURATION_LIFECYCLE.md).
 
@@ -98,7 +108,8 @@ Planned commands, not yet implemented:
 - atomic config replacement, backups and schema migration
 - service install, start, stop, restart and status
 - logs
-- modules list, inspect, enable and disable
+- module signing, package installation and upgrades
+- module management APIs and Console UI
 - backup create, verify and restore
 - migration plan, apply and status
 - update check, install and rollback

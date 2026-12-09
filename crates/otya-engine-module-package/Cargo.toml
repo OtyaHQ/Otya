@@ -1,0 +1,15 @@
+[package]
+name = "otya-engine-module-package"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Signed Otya module manifest and executable verification"
+
+[dependencies]
+serde.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+ed25519-dalek = { version = "2.1", default-features = false, features = ["std"] }
+toml.workspace = true
+
+[dev-dependencies]

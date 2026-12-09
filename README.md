@@ -19,6 +19,7 @@ The Rust core remains headless and portable, while the complete installation inc
 - A CLI and installation kit for setup, configuration, health checks, upgrades, backup and recovery.
 - Pluggable storage, identity, authorization, messaging, filesystem, network and provider adapters.
 - Reusable business and operational modules with explicit permissions.
+- An experimental out-of-process module IPC contract; process launching, signed packages and OS sandboxing are not yet implemented.
 - Durable operations: idempotency, queues/outbox, retries, reconciliation and audit history.
 - Local diagnostics and observability with privacy-preserving defaults.
 
@@ -140,6 +141,7 @@ Repository visibility does not by itself grant permission to reuse, redistribute
 - [Comprehensive gap audit](docs/ENGINE_GAP_AUDIT.md)
 - [Reliability, backup and recovery](docs/ENGINE_RELIABILITY_MODEL.md)
 - [Modules and provider adapters](docs/MODULES_AND_ADAPTERS.md)
+- [Module process boundary and IPC protocol](docs/MODULE_PROCESS_BOUNDARY.md)
 - [Media Kit design lessons](docs/MEDIA_KIT_DESIGN_LESSONS.md)
 - [Requirements register](docs/ENGINE_REQUIREMENTS_REGISTER.md)
 - [Roadmap and acceptance gates](docs/ROADMAP.md)

@@ -1,0 +1,15 @@
+[package]
+name = "otya-engine-supervisor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Transport-neutral local operation supervisor for Otya Engine"
+
+[dependencies]
+otya-engine-core = { path = "../otya-engine-core" }
+otya-engine-operations = { path = "../otya-engine-operations" }
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]

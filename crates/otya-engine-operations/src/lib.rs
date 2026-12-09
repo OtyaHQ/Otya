@@ -3,14 +3,17 @@
 //! Durable, installation-local operations for Otya Engine.
 //!
 //! This crate provides a storage-backed operation journal with idempotent
-//! enqueue, time-ordered claiming, expiring worker leases, retries and
-//! terminal states. It deliberately does not spawn workers or execute jobs.
+//! enqueue, time-ordered and kind-filtered claiming, expiring worker leases,
+//! retries and terminal states. It deliberately does not spawn workers or
+//! execute jobs.
 //! A trusted host supervisor supplies the clock and cryptographically random
 //! lease tokens, then invokes application handlers.
 //!
 //! Never place raw passwords, API keys, payment data or other secrets in an
 //! operation payload. Store a reference to an operator-controlled secret
 //! instead. The lease token is hashed before it is persisted.
+
+use std::collections::BTreeSet;
 
 use otya_engine_core::{MAX_STORAGE_SCAN_LIMIT, Storage, StorageError, StorageTransaction};
 use serde::{Deserialize, Serialize};
@@ -36,6 +39,7 @@ const MAX_LEASE_DURATION_MS: u64 = 24 * 60 * 60 * 1_000;
 const OPERATION_PREFIX: &str = "op/";
 const IDEMPOTENCY_PREFIX: &str = "idem/";
 const READY_PREFIX: &str = "ready/";
+const READY_KIND_PREFIX: &str = "ready-kind/";
 const LEASE_PREFIX: &str = "lease/";
 
 /// The state of one durable operation.
@@ -258,6 +262,16 @@ impl<'a> OperationQueue<'a> {
             &ready_storage_key(&record.scope, record.available_at_ms, &record.id),
             b"1",
         )?;
+        transaction.put(
+            STORAGE_NAMESPACE,
+            &ready_kind_storage_key(
+                &record.scope,
+                &record.kind,
+                record.available_at_ms,
+                &record.id,
+            ),
+            b"1",
+        )?;
 
         let operation = snapshot(&record);
         transaction.commit()?;
@@ -326,6 +340,10 @@ impl<'a> OperationQueue<'a> {
             }
 
             transaction.delete(STORAGE_NAMESPACE, &entry.key)?;
+            transaction.delete(
+                STORAGE_NAMESPACE,
+                &ready_kind_storage_key(scope, &record.kind, record.available_at_ms, &record.id),
+            )?;
             record.status = OperationStatus::Running;
             record.attempts += 1;
             record.updated_at_ms = now_ms;
@@ -347,6 +365,113 @@ impl<'a> OperationQueue<'a> {
 
         transaction.commit()?;
         Ok(claimed)
+    }
+
+    /// Claim the earliest due operation whose kind is in the supplied allow-list.
+    ///
+    /// The kind-specific ready indexes allow a restricted worker to skip other
+    /// work without claiming it, consuming an attempt or starving the eligible
+    /// worker that owns it. Index reads and the claim happen in one transaction.
+    pub fn claim_next_for_kinds(
+        &self,
+        scope: &str,
+        worker_id: &str,
+        lease_token: &str,
+        now_ms: u64,
+        lease_duration_ms: u64,
+        allowed_kinds: &[String],
+    ) -> Result<Option<Operation>, OperationError> {
+        validate_component("scope", scope, MAX_SCOPE_BYTES, true)?;
+        validate_component("worker ID", worker_id, MAX_WORKER_ID_BYTES, false)?;
+        let token_digest = validate_lease_token(lease_token)?;
+        validate_lease_duration(lease_duration_ms)?;
+        let expires_at_ms = now_ms
+            .checked_add(lease_duration_ms)
+            .ok_or(OperationError::TimestampOverflow)?;
+
+        let mut kinds = BTreeSet::new();
+        for kind in allowed_kinds {
+            validate_component("operation kind", kind, MAX_KIND_BYTES, true)?;
+            kinds.insert(kind.as_str());
+        }
+
+        let mut transaction = self.storage.begin()?;
+        recover_expired_leases(&mut *transaction, scope, now_ms)?;
+
+        let mut candidate: Option<(u64, String, String)> = None;
+        for kind in kinds {
+            let kind_prefix = kind_ready_index_prefix(scope, kind);
+            let entries =
+                transaction.scan_prefix(STORAGE_NAMESPACE, &kind_prefix, MAX_STORAGE_SCAN_LIMIT)?;
+
+            for entry in entries {
+                let (available_at_ms, id) = parse_index_key(&entry.key, &kind_prefix)?;
+                if available_at_ms > now_ms {
+                    break;
+                }
+
+                let record = load_required(&mut *transaction, scope, id)?;
+                if record.status != OperationStatus::Queued
+                    || record.available_at_ms != available_at_ms
+                    || record.kind != kind
+                {
+                    transaction.delete(STORAGE_NAMESPACE, &entry.key)?;
+                    continue;
+                }
+
+                let should_replace = match candidate.as_ref() {
+                    Some((best_time, best_id, _)) => {
+                        (available_at_ms, id) < (*best_time, best_id.as_str())
+                    }
+                    None => true,
+                };
+                if should_replace {
+                    candidate = Some((available_at_ms, id.to_owned(), kind.to_owned()));
+                }
+                break;
+            }
+        }
+
+        let Some((available_at_ms, id, kind)) = candidate else {
+            transaction.commit()?;
+            return Ok(None);
+        };
+
+        let mut record = load_required(&mut *transaction, scope, &id)?;
+        if record.status != OperationStatus::Queued
+            || record.available_at_ms != available_at_ms
+            || record.kind != kind
+        {
+            return Err(OperationError::CorruptRecord);
+        }
+
+        transaction.delete(
+            STORAGE_NAMESPACE,
+            &ready_storage_key(scope, available_at_ms, &id),
+        )?;
+        transaction.delete(
+            STORAGE_NAMESPACE,
+            &ready_kind_storage_key(scope, &kind, available_at_ms, &id),
+        )?;
+
+        record.status = OperationStatus::Running;
+        record.attempts += 1;
+        record.updated_at_ms = now_ms;
+        record.lease = Some(StoredLease {
+            worker_id: worker_id.to_owned(),
+            token_digest,
+            expires_at_ms,
+        });
+        transaction.put(
+            STORAGE_NAMESPACE,
+            &lease_storage_key(scope, expires_at_ms, &record.id),
+            b"1",
+        )?;
+        put_record(&mut *transaction, &record)?;
+
+        let operation = snapshot(&record);
+        transaction.commit()?;
+        Ok(Some(operation))
     }
 
     /// Extend a worker's current lease without shortening its existing expiry.
@@ -469,6 +594,11 @@ impl<'a> OperationQueue<'a> {
                 &ready_storage_key(&request.scope, retry_at_ms, &request.id),
                 b"1",
             )?;
+            transaction.put(
+                STORAGE_NAMESPACE,
+                &ready_kind_storage_key(&request.scope, &record.kind, retry_at_ms, &request.id),
+                b"1",
+            )?;
         } else {
             record.status = OperationStatus::Failed;
         }
@@ -496,6 +626,10 @@ impl<'a> OperationQueue<'a> {
         transaction.delete(
             STORAGE_NAMESPACE,
             &ready_storage_key(scope, record.available_at_ms, id),
+        )?;
+        transaction.delete(
+            STORAGE_NAMESPACE,
+            &ready_kind_storage_key(scope, &record.kind, record.available_at_ms, id),
         )?;
         record.status = OperationStatus::Cancelled;
         record.updated_at_ms = now_ms;
@@ -669,6 +803,14 @@ fn scoped_index_prefix(prefix: &str, scope: &str) -> Vec<u8> {
 
 fn ready_storage_key(scope: &str, available_at_ms: u64, id: &str) -> Vec<u8> {
     format!("{READY_PREFIX}{scope}/{available_at_ms:020}/{id}").into_bytes()
+}
+
+fn kind_ready_index_prefix(scope: &str, kind: &str) -> Vec<u8> {
+    format!("{READY_KIND_PREFIX}{scope}/{kind}/").into_bytes()
+}
+
+fn ready_kind_storage_key(scope: &str, kind: &str, available_at_ms: u64, id: &str) -> Vec<u8> {
+    format!("{READY_KIND_PREFIX}{scope}/{kind}/{available_at_ms:020}/{id}").into_bytes()
 }
 
 fn lease_storage_key(scope: &str, expires_at_ms: u64, id: &str) -> Vec<u8> {
@@ -855,6 +997,11 @@ fn recover_expired_leases(
                 &ready_storage_key(scope, now_ms, &record.id),
                 b"1",
             )?;
+            transaction.put(
+                STORAGE_NAMESPACE,
+                &ready_kind_storage_key(scope, &record.kind, now_ms, &record.id),
+                b"1",
+            )?;
         }
 
         put_record(transaction, &record)?;
@@ -1036,6 +1183,53 @@ mod tests {
     }
 
     #[test]
+    fn filtered_claim_skips_other_kinds_without_consuming_their_attempts() {
+        let store = MemoryStore::default();
+        let queue = OperationQueue::new(&store);
+
+        queue
+            .enqueue(request("job-catalog", "request-catalog", 3), 10)
+            .expect("catalog operation should enqueue");
+
+        let mut billing = request("job-billing", "request-billing", 3);
+        billing.kind = "billing.reconcile".to_owned();
+        queue
+            .enqueue(billing, 10)
+            .expect("billing operation should enqueue");
+
+        let allowed_kinds = vec!["billing.reconcile".to_owned()];
+        let claimed = queue
+            .claim_next_for_kinds(
+                "project.catalog",
+                "worker-billing",
+                TOKEN_ONE,
+                100,
+                5_000,
+                &allowed_kinds,
+            )
+            .expect("filtered claim should work")
+            .expect("eligible billing work should be claimed");
+
+        assert_eq!(claimed.kind(), "billing.reconcile");
+        assert_eq!(claimed.id(), "job-billing");
+        assert_eq!(claimed.attempts(), 1);
+
+        let untouched = queue
+            .get("project.catalog", "job-catalog")
+            .expect("catalog lookup should work")
+            .expect("catalog operation should exist");
+        assert_eq!(untouched.status(), OperationStatus::Queued);
+        assert_eq!(untouched.attempts(), 0);
+
+        let legacy_worker_claim = queue
+            .claim_next("project.catalog", "worker-catalog", TOKEN_TWO, 101, 5_000)
+            .expect("unfiltered claim should still work")
+            .expect("remaining catalog operation should be claimable");
+        assert_eq!(legacy_worker_claim.kind(), "catalog.rebuild");
+        assert_eq!(legacy_worker_claim.id(), "job-catalog");
+    }
+
+    #[test]
     fn expired_lease_is_reclaimed_and_old_worker_is_fenced_out() {
         let store = MemoryStore::default();
         let queue = OperationQueue::new(&store);
@@ -1131,6 +1325,43 @@ mod tests {
     }
 
     #[test]
+    fn expired_filtered_claim_is_recovered_into_its_kind_index() {
+        let store = MemoryStore::default();
+        let queue = OperationQueue::new(&store);
+        queue
+            .enqueue(request("job-1", "request-1", 3), 10)
+            .expect("enqueue should work");
+
+        let allowed_kinds = vec!["catalog.rebuild".to_owned()];
+        let first = queue
+            .claim_next_for_kinds(
+                "project.catalog",
+                "worker-a",
+                TOKEN_ONE,
+                100,
+                1_000,
+                &allowed_kinds,
+            )
+            .expect("first filtered claim should work")
+            .expect("first worker should claim the operation");
+        assert_eq!(first.attempts(), 1);
+
+        let recovered = queue
+            .claim_next_for_kinds(
+                "project.catalog",
+                "worker-b",
+                TOKEN_TWO,
+                1_100,
+                1_000,
+                &allowed_kinds,
+            )
+            .expect("expired lease should be recovered")
+            .expect("recovered work should be visible to a filtered worker");
+        assert_eq!(recovered.attempts(), 2);
+        assert_eq!(recovered.lease_worker_id(), Some("worker-b"));
+    }
+
+    #[test]
     fn queued_operation_can_be_cancelled_before_a_worker_claims_it() {
         let store = MemoryStore::default();
         let queue = OperationQueue::new(&store);
@@ -1147,6 +1378,19 @@ mod tests {
             queue
                 .claim_next("project.catalog", "worker-a", TOKEN_ONE, 30, 5_000)
                 .expect("claim should work"),
+            None
+        );
+        assert_eq!(
+            queue
+                .claim_next_for_kinds(
+                    "project.catalog",
+                    "worker-a",
+                    TOKEN_ONE,
+                    30,
+                    5_000,
+                    &["catalog.rebuild".to_owned()],
+                )
+                .expect("filtered claim should work"),
             None
         );
     }

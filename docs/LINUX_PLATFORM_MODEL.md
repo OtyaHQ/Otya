@@ -58,7 +58,7 @@ The first optional daemon should be installed as a user unit, not a system-wide 
 
 A later server deployment profile may use a system service with one dedicated unprivileged service account. That is a distinct, explicit operator decision. The installer must display the selected account and every directory it will own. It must never create a shared service for unrelated operators.
 
-The template under packaging/linux/systemd-user/ is illustrative until the daemon executable and service integration are implemented. It must not be installed or enabled automatically by the current CLI.
+The foreground worker lifecycle is now implemented experimentally by `otya worker run`, `worker status` and `worker stop`. It polls the operator's local durable journal in bounded batches, uses an exclusive process lock, records private status under XDG_STATE_HOME, and handles SIGINT/SIGTERM plus the CLI stop marker. The current built-in registry processes only `engine.health_check`; this is not yet the general application service host. The template under `packaging/linux/systemd-user/` shows how a user service manager can supervise the foreground process. It is illustrative and must not be installed or enabled automatically by the CLI.
 
 Expected user-service lifecycle:
 - systemctl --user daemon-reload
@@ -66,6 +66,8 @@ Expected user-service lifecycle:
 - systemctl --user status otya-engine.service
 - journalctl --user -u otya-engine.service
 - systemctl --user stop otya-engine.service
+
+The current template uses `ExecStart=otya worker run` and `ExecStop=otya worker stop`. Start/stop/status remain explicit operator actions; the CLI does not alter the user's systemd configuration, enable lingering or install the unit.
 
 By default, user services are tied to the user's login/session manager. Running the service after the user logs out requires the operator to explicitly configure lingering on their own host. The installer must never enable lingering without explaining the effect and obtaining operator approval.
 
