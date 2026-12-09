@@ -34,8 +34,18 @@ use otya_engine_supervisor::{
 use std::{
     fs::File,
     io::Read,
-    sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+#[cfg(target_os = "linux")]
+use rustix::{
+    fs::{Mode, OFlags, fchmod, fstat, open},
+    process::geteuid,
 };
 
 #[derive(Debug, Parser)]
@@ -123,6 +133,47 @@ enum WorkerCommand {
         #[arg(long)]
         json: bool,
     },
+    /// Add a durable local storage-health operation for a running worker to process.
+    EnqueueHealthCheck {
+        #[arg(long, value_name = "FILE")]
+        config: Option<PathBuf>,
+        #[arg(long, value_name = "NAME")]
+        instance: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Run the local worker in the foreground; service managers should supervise this process.
+    Run {
+        #[arg(long, value_name = "FILE")]
+        config: Option<PathBuf>,
+        #[arg(long, value_name = "NAME")]
+        instance: Option<String>,
+        /// Delay between polls when the queue is idle (100-60000 ms).
+        #[arg(long, default_value_t = 1000, value_parser = clap::value_parser!(u64).range(100..=60000))]
+        poll_interval_ms: u64,
+        /// Maximum simultaneous local handler invocations (1-64).
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(usize).range(1..=64))]
+        max_concurrency: usize,
+        /// Run exactly one bounded batch and exit. Intended for diagnostics and automation.
+        #[arg(long)]
+        once: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show the local worker process status.
+    Status {
+        #[arg(long, value_name = "NAME")]
+        instance: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Request graceful shutdown of the local worker.
+    Stop {
+        #[arg(long, value_name = "NAME")]
+        instance: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -206,6 +257,30 @@ fn run(cli: Cli) -> Result<(), String> {
                 instance,
                 json,
             } => worker_self_check(config.as_deref(), instance.as_deref(), json)?,
+            WorkerCommand::EnqueueHealthCheck { config, instance, json } => {
+                enqueue_health_check(config.as_deref(), instance.as_deref(), json)?
+            }
+            WorkerCommand::Run {
+                config,
+                instance,
+                poll_interval_ms,
+                max_concurrency,
+                once,
+                json,
+            } => worker_run(
+                config.as_deref(),
+                instance.as_deref(),
+                poll_interval_ms,
+                max_concurrency,
+                once,
+                json,
+            )?,
+            WorkerCommand::Status { instance, json } => {
+                worker_status(instance.as_deref(), json)?
+            }
+            WorkerCommand::Stop { instance, json } => {
+                worker_stop(instance.as_deref(), json)?
+            }
         },
     }
     Ok(())
@@ -249,8 +324,8 @@ fn doctor_report() -> DoctorReport {
             },
             DoctorCheck {
                 name: "linux_worker",
-                status: "partial",
-                detail: "A one-shot SQLite-backed worker self-check is available; persistent service lifecycle management is not yet implemented.".to_owned(),
+                status: "experimental",
+                detail: "Foreground Linux worker polling, graceful stop/status and one-shot diagnostics are available; application handler hosting and automatic service installation remain outside this CLI.".to_owned(),
             },
         ],
     }
@@ -805,6 +880,526 @@ mod worker_tests {
             result.is_ok(),
             "self-check should queue, claim, execute and persist: {result:?}"
         );
+    }
+}
+
+
+#[cfg(target_os = "linux")]
+const WORKER_LOCK_FILE: &str = "worker.lock";
+#[cfg(target_os = "linux")]
+const WORKER_STATUS_FILE: &str = "worker.status";
+#[cfg(target_os = "linux")]
+const WORKER_STOP_FILE: &str = "worker.stop";
+
+#[cfg(target_os = "linux")]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+struct WorkerStatusRecord {
+    schema_version: u32,
+    pid: u32,
+    process_start_ticks: u64,
+    started_at_ms: u64,
+    last_poll_at_ms: u64,
+    poll_interval_ms: u64,
+    max_concurrency: usize,
+    succeeded: u64,
+    retried: u64,
+    failed: u64,
+}
+
+#[cfg(target_os = "linux")]
+struct WorkerStatusGuard {
+    state_dir: PathBuf,
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for WorkerStatusGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(self.state_dir.join(WORKER_STATUS_FILE));
+        let _ = fs::remove_file(self.state_dir.join(WORKER_STOP_FILE));
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn worker_config_path(config_file: Option<&Path>, instance: Option<&str>) -> Result<PathBuf, String> {
+    match config_file {
+        Some(path) => Ok(path.to_path_buf()),
+        None => Ok(discover_engine_paths_for(instance)
+            .map_err(|error| error.to_string())?
+            .config_dir
+            .join(DEFAULT_CONFIG_FILE_NAME)),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn load_worker_config(file: &Path) -> Result<otya_engine_core::EngineConfig, String> {
+    let source = fs::read_to_string(file)
+        .map_err(|error| format!("cannot read {}: {error}", file.display()))?;
+    let config =
+        parse_config(&source).map_err(|error| format!("{}: {error}", file.display()))?;
+    if !config.validate().is_valid() {
+        return Err(format!("{}: configuration validation failed", file.display()));
+    }
+    Ok(config)
+}
+
+#[cfg(target_os = "linux")]
+fn open_worker_store(config: &otya_engine_core::EngineConfig) -> Result<Arc<SqliteStore>, String> {
+    let (path, busy_timeout_ms) = match &config.storage {
+        StorageConfig::Sqlite { path, busy_timeout_ms } => (path, *busy_timeout_ms),
+        StorageConfig::Memory => {
+            return Err(
+                "the local worker requires file-backed SQLite storage; select SQLite and initialize it first."
+                    .to_owned(),
+            );
+        }
+    };
+    let store = SqliteStore::open_existing_with_options(
+        path,
+        SqliteOptions {
+            busy_timeout: Duration::from_millis(busy_timeout_ms),
+        },
+    )
+    .map_err(|error| format!("cannot open existing engine database: {error}"))?;
+    Storage::health_check(&store).map_err(|error| error.to_string())?;
+    Ok(Arc::new(store))
+}
+
+#[cfg(target_os = "linux")]
+fn enqueue_health_check(
+    config_file: Option<&Path>,
+    instance: Option<&str>,
+    json: bool,
+) -> Result<(), String> {
+    let config_path = worker_config_path(config_file, instance)?;
+    let config = load_worker_config(&config_path)?;
+    let store = open_worker_store(&config)?;
+    let suffix = random_hex(16)?;
+    let id = format!("health-{suffix}");
+    let queue = OperationQueue::new(store.as_ref());
+    let now_ms = SystemClock.now_ms();
+    let result = queue
+        .enqueue(
+            EnqueueRequest {
+                id: id.clone(),
+                scope: LOCAL_SELF_CHECK_SCOPE.to_owned(),
+                kind: LOCAL_SELF_CHECK_KIND.to_owned(),
+                idempotency_key: format!("health-check-{suffix}"),
+                payload: serde_json::json!({"requested_by":"local_operator_cli"}),
+                available_at_ms: now_ms,
+                max_attempts: 3,
+            },
+            now_ms,
+        )
+        .map_err(|error| format!("could not enqueue local health check: {error}"))?;
+    if !result.inserted {
+        return Err("unexpected idempotency replay while creating a fresh health check".to_owned());
+    }
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "status": "queued",
+                "operation_id": id,
+                "scope": LOCAL_SELF_CHECK_SCOPE,
+                "kind": LOCAL_SELF_CHECK_KIND
+            }))
+            .map_err(|error| format!("could not encode enqueue result: {error}"))?
+        );
+    } else {
+        println!("Queued local worker operation: {id}");
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn acquire_worker_lock(state_dir: &Path) -> Result<File, String> {
+    let path = state_dir.join(WORKER_LOCK_FILE);
+    let fd = open(
+        &path,
+        OFlags::RDWR | OFlags::CREATE | OFlags::CLOEXEC | OFlags::NOFOLLOW,
+        Mode::from_raw_mode(0o600),
+    )
+    .map_err(|error| format!("cannot open private worker lock {}: {error}", path.display()))?;
+    let metadata = fstat(&fd)
+        .map_err(|error| format!("cannot inspect worker lock {}: {error}", path.display()))?;
+    if metadata.st_mode & 0o170000 != 0o100000 {
+        return Err(format!("worker lock {} is not a regular file", path.display()));
+    }
+    if u64::from(metadata.st_uid) != geteuid().as_raw() as u64 {
+        return Err(format!("worker lock {} is not owned by this operator", path.display()));
+    }
+    fchmod(&fd, Mode::from_raw_mode(0o600))
+        .map_err(|error| format!("cannot secure worker lock {}: {error}", path.display()))?;
+    let file = File::from(fd);
+    fs2::FileExt::try_lock_exclusive(&file).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::WouldBlock {
+            "another Otya worker already holds the local installation lock".to_owned()
+        } else {
+            format!("cannot acquire worker lock: {error}")
+        }
+    })?;
+    Ok(file)
+}
+
+#[cfg(target_os = "linux")]
+fn parse_proc_stat_start_ticks(stat: &str) -> Option<u64> {
+    let close = stat.rfind(')')?;
+    stat.get(close + 1..)?.split_whitespace().nth(19)?.parse().ok()
+}
+
+#[cfg(target_os = "linux")]
+fn process_start_ticks(pid: u32) -> Option<u64> {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    parse_proc_stat_start_ticks(&stat)
+}
+
+#[cfg(target_os = "linux")]
+fn write_worker_status(state_dir: &Path, status: &WorkerStatusRecord) -> Result<(), String> {
+    let body = serde_json::to_vec_pretty(status)
+        .map_err(|error| format!("could not encode worker status: {error}"))?;
+    let temporary_name = format!(".worker.status.{}.{}", status.pid, random_hex(8)?);
+    let temporary_path = state_dir.join(&temporary_name);
+    otya_engine_core::create_private_file(state_dir, &temporary_name, &body)
+        .map_err(|error| format!("cannot write private worker status: {error}"))?;
+    let final_path = state_dir.join(WORKER_STATUS_FILE);
+    if let Err(error) = fs::rename(&temporary_path, &final_path) {
+        let _ = fs::remove_file(&temporary_path);
+        return Err(format!("cannot publish worker status: {error}"));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn read_worker_status(state_dir: &Path) -> Result<Option<WorkerStatusRecord>, String> {
+    let path = state_dir.join(WORKER_STATUS_FILE);
+    match fs::symlink_metadata(&path) {
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("cannot inspect worker status: {error}")),
+    }
+    otya_engine_core::prepare_private_file(state_dir, WORKER_STATUS_FILE)
+        .map_err(|error| format!("worker status file is not safe: {error}"))?;
+    let source = fs::read_to_string(&path)
+        .map_err(|error| format!("cannot read worker status: {error}"))?;
+    let status = serde_json::from_str(&source)
+        .map_err(|error| format!("worker status is invalid: {error}"))?;
+    Ok(Some(status))
+}
+
+#[cfg(target_os = "linux")]
+fn worker_status(instance: Option<&str>, json: bool) -> Result<(), String> {
+    let paths = discover_engine_paths_for(instance).map_err(|error| error.to_string())?;
+    let Some(record) = read_worker_status(&paths.state_dir)? else {
+        let output = serde_json::json!({"status":"stopped","instance":paths.instance});
+        if json {
+            println!("{}", serde_json::to_string_pretty(&output).map_err(|error| error.to_string())?);
+        } else {
+            println!("Otya worker: stopped");
+        }
+        return Ok(());
+    };
+    let alive = process_start_ticks(record.pid) == Some(record.process_start_ticks);
+    let state = if alive { "running" } else { "stale_record" };
+    let output = serde_json::json!({
+        "status": state,
+        "pid": record.pid,
+        "started_at_ms": record.started_at_ms,
+        "last_poll_at_ms": record.last_poll_at_ms,
+        "poll_interval_ms": record.poll_interval_ms,
+        "max_concurrency": record.max_concurrency,
+        "succeeded": record.succeeded,
+        "retried": record.retried,
+        "failed": record.failed,
+        "instance": paths.instance
+    });
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&output)
+                .map_err(|error| format!("could not encode worker status: {error}"))?
+        );
+    } else {
+        println!("Otya worker: {state}");
+        println!("pid: {}", record.pid);
+        println!("last poll: {} ms since Unix epoch", record.last_poll_at_ms);
+        println!(
+            "operations: {} succeeded, {} retried, {} failed",
+            record.succeeded, record.retried, record.failed
+        );
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn worker_stop(instance: Option<&str>, json: bool) -> Result<(), String> {
+    let paths = discover_engine_paths_for(instance).map_err(|error| error.to_string())?;
+    let Some(record) = read_worker_status(&paths.state_dir)? else {
+        let output = serde_json::json!({"status":"stopped"});
+        if json {
+            println!("{}", serde_json::to_string_pretty(&output).map_err(|error| error.to_string())?);
+        } else {
+            println!("Otya worker is already stopped.");
+        }
+        return Ok(());
+    };
+    if process_start_ticks(record.pid) != Some(record.process_start_ticks) {
+        let output = serde_json::json!({"status":"stale_record","stop_requested":false});
+        if json {
+            println!("{}", serde_json::to_string_pretty(&output).map_err(|error| error.to_string())?);
+        } else {
+            println!("The worker is not running; its status record is stale.");
+        }
+        return Ok(());
+    }
+    let marker = format!("requested_at_ms={}\n", SystemClock.now_ms());
+    match otya_engine_core::create_private_file(
+        &paths.state_dir,
+        WORKER_STOP_FILE,
+        marker.as_bytes(),
+    ) {
+        Ok(_) => {}
+        Err(otya_engine_core::SecureFsError::FileAlreadyExists(_)) => {}
+        Err(error) => return Err(format!("cannot request worker shutdown: {error}")),
+    }
+    let output = serde_json::json!({"status":"stop_requested","pid":record.pid});
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&output)
+                .map_err(|error| format!("could not encode stop result: {error}"))?
+        );
+    } else {
+        println!("Graceful shutdown requested for Otya worker pid {}", record.pid);
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn worker_run(
+    config_file: Option<&Path>,
+    instance: Option<&str>,
+    poll_interval_ms: u64,
+    max_concurrency: usize,
+    once: bool,
+    json: bool,
+) -> Result<(), String> {
+    let paths = discover_engine_paths_for(instance).map_err(|error| error.to_string())?;
+    otya_engine_core::prepare_engine_directories(&paths)
+        .map_err(|error| format!("cannot prepare private worker directories: {error}"))?;
+    let _lock = acquire_worker_lock(&paths.state_dir)?;
+
+    let config_path = worker_config_path(config_file, instance)?;
+    let config = load_worker_config(&config_path)?;
+    let store = open_worker_store(&config)?;
+    let clock = SystemClock;
+    let mut supervisor = OperationSupervisor::new(store.as_ref());
+    supervisor
+        .register(
+            LOCAL_SELF_CHECK_KIND,
+            std::iter::empty::<String>(),
+            StorageHealthHandler {
+                store: Arc::clone(&store),
+            },
+        )
+        .map_err(|error| format!("could not register local worker handler: {error}"))?;
+    let grant = ExecutionGrant::new(
+        LOCAL_SELF_CHECK_SCOPE,
+        [LOCAL_SELF_CHECK_KIND],
+        std::iter::empty::<String>(),
+    )
+    .map_err(|error| error.to_string())?;
+    let runner = WorkerRunner::new(
+        WorkerRunnerConfig::new(max_concurrency).map_err(|error| error.to_string())?,
+    );
+
+    let mut status = WorkerStatusRecord {
+        schema_version: 1,
+        pid: std::process::id(),
+        process_start_ticks: process_start_ticks(std::process::id())
+            .ok_or_else(|| "cannot read Linux process start identity from /proc".to_owned())?,
+        started_at_ms: clock.now_ms(),
+        last_poll_at_ms: 0,
+        poll_interval_ms,
+        max_concurrency,
+        succeeded: 0,
+        retried: 0,
+        failed: 0,
+    };
+
+    let status_guard = if once {
+        None
+    } else {
+        let _ = fs::remove_file(paths.state_dir.join(WORKER_STOP_FILE));
+        write_worker_status(&paths.state_dir, &status)?;
+        Some(WorkerStatusGuard {
+            state_dir: paths.state_dir.clone(),
+        })
+    };
+
+    let shutdown = runner.shutdown_handle();
+    let monitor = if once {
+        None
+    } else {
+        let signal_received = Arc::new(AtomicBool::new(false));
+        signal_hook::flag::register(
+            signal_hook::consts::signal::SIGINT,
+            Arc::clone(&signal_received),
+        )
+        .map_err(|error| format!("cannot register SIGINT handler: {error}"))?;
+        signal_hook::flag::register(
+            signal_hook::consts::signal::SIGTERM,
+            Arc::clone(&signal_received),
+        )
+        .map_err(|error| format!("cannot register SIGTERM handler: {error}"))?;
+
+        let shutdown_monitor = shutdown.clone();
+        let stop_path = paths.state_dir.join(WORKER_STOP_FILE);
+        Some(thread::spawn(move || {
+            while !shutdown_monitor.is_requested() {
+                if signal_received.load(Ordering::Relaxed) || stop_path.exists() {
+                    shutdown_monitor.request_shutdown();
+                    break;
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+        }))
+    };
+
+    let mut metrics = WorkerMetrics::default();
+    let mut final_error = None;
+    loop {
+        if shutdown.is_requested() {
+            break;
+        }
+        let mut worker_ids = Vec::with_capacity(max_concurrency);
+        let mut tokens = Vec::with_capacity(max_concurrency);
+        for slot in 0..max_concurrency {
+            worker_ids.push(format!("otya-{}-{slot}", std::process::id()));
+            match random_hex(32) {
+                Ok(token) => tokens.push(token),
+                Err(error) => {
+                    final_error = Some(error);
+                    break;
+                }
+            }
+        }
+        if final_error.is_some() {
+            break;
+        }
+        let leases: Vec<WorkerLease<'_>> = worker_ids
+            .iter()
+            .zip(tokens.iter())
+            .map(|(worker_id, lease_token)| WorkerLease {
+                worker_id,
+                lease_token,
+            })
+            .collect();
+
+        let batch = match runner.run_batch(&supervisor, &grant, &clock, &leases) {
+            Ok(report) => report,
+            Err(error) => {
+                final_error = Some(format!("worker batch failed: {error}"));
+                break;
+            }
+        };
+        status.last_poll_at_ms = clock.now_ms();
+        for result in batch.results() {
+            match result.outcome() {
+                Ok(TickOutcome::Succeeded(_)) => status.succeeded = status.succeeded.saturating_add(1),
+                Ok(TickOutcome::RetryScheduled(_)) => status.retried = status.retried.saturating_add(1),
+                Ok(TickOutcome::Failed(_)) => status.failed = status.failed.saturating_add(1),
+                Ok(TickOutcome::Idle | TickOutcome::ShutdownRequested) => {}
+                Err(error) => {
+                    final_error = Some(format!("worker {} failed: {error}", result.worker_id()));
+                    break;
+                }
+            }
+        }
+        if final_error.is_some() {
+            break;
+        }
+        if let Some(guard) = &status_guard {
+            if let Err(error) = write_worker_status(&guard.state_dir, &status) {
+                final_error = Some(error);
+                break;
+            }
+        }
+        if once || shutdown.is_requested() {
+            break;
+        }
+
+        let deadline = Instant::now() + Duration::from_millis(poll_interval_ms);
+        while Instant::now() < deadline && !shutdown.is_requested() {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            thread::sleep(remaining.min(Duration::from_millis(100)));
+        }
+    }
+
+    shutdown.request_shutdown();
+    if let Some(handle) = monitor {
+        handle
+            .join()
+            .map_err(|_| "worker shutdown monitor panicked".to_owned())?;
+    }
+    drop(status_guard);
+
+    if let Some(error) = final_error {
+        return Err(error);
+    }
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "status": if once { "batch_completed" } else { "stopped" },
+                "pid": std::process::id(),
+                "succeeded": status.succeeded,
+                "retried": status.retried,
+                "failed": status.failed
+            }))
+            .map_err(|error| format!("could not encode worker result: {error}"))?
+        );
+    } else if once {
+        println!(
+            "Otya worker batch finished: {} succeeded, {} retried, {} failed",
+            status.succeeded, status.retried, status.failed
+        );
+    } else {
+        println!("Otya worker stopped gracefully.");
+    }
+    Ok(())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod service_tests {
+    use super::*;
+
+    #[test]
+    fn parses_proc_stat_start_ticks_when_command_name_contains_spaces_and_parentheses() {
+        let mut fields = vec!["1".to_owned(); 20];
+        fields[19] = "987654".to_owned();
+        let stat = format!("123 (otya worker (local)) {}", fields.join(" "));
+        assert_eq!(parse_proc_stat_start_ticks(&stat), Some(987654));
+    }
+
+    #[test]
+    fn worker_lock_is_exclusive_and_released_when_file_closes() {
+        let suffix = random_hex(8).expect("random suffix should be available");
+        let directory = std::env::temp_dir().join(format!(
+            "otya-worker-lock-{}-{suffix}",
+            std::process::id()
+        ));
+        fs::create_dir(&directory).expect("temporary directory should be created");
+
+        let first = acquire_worker_lock(&directory).expect("first lock should succeed");
+        assert!(
+            acquire_worker_lock(&directory).is_err(),
+            "a second lock must not start another worker"
+        );
+        drop(first);
+        let second = acquire_worker_lock(&directory).expect("lock should be available after release");
+        drop(second);
+
+        fs::remove_dir_all(&directory).expect("temporary directory should be removed");
     }
 }
 

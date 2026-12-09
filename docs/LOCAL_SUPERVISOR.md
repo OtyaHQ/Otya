@@ -48,7 +48,7 @@ A process can stop after an external system accepts an action but before the ope
 
 The host creates a runner with `WorkerRunnerConfig::new(max_concurrency)`, obtains a `ShutdownHandle`, and calls `run_batch` with up to that many `WorkerLease` entries. The runner launches at most the configured number of scoped OS threads and returns one `WorkerResult` per started slot. Duplicate worker IDs and duplicate lease tokens are rejected.
 
-A batch is deliberately finite: each slot claims at most one operation. A host may call another batch while shutdown has not been requested, but it must provide fresh lease tokens for the next invocations. There is no internal infinite loop, scheduler, network listener or required async runtime. The Linux CLI currently exposes only a one-shot SQLite health-check path through this runner; persistent service lifecycle management is not yet implemented.
+A batch is deliberately finite: each slot claims at most one operation. A host may call another batch while shutdown has not been requested, but it must provide fresh lease tokens for the next invocations. There is no internal infinite loop, scheduler, network listener or required async runtime. The Linux CLI now exposes a foreground worker lifecycle for the built-in `engine.health_check` handler: bounded polling, an exclusive process lock, private status, cooperative stop requests and SIGINT/SIGTERM handling. It remains a narrow experimental host, not a general application module runner.
 
 Call `ShutdownHandle::request_shutdown()` from the host's signal/termination path. Existing handlers should observe `HandlerControl::checkpoint()`, complete cleanup and return a retryable failure when work should be resumed by another worker. The runner joins its in-flight threads before returning; it does not kill them.
 
@@ -58,6 +58,6 @@ On Linux, the command `otya worker self-check` exercises the real journal-to-han
 
 ## Not included
 
-This component does not start a long-running daemon, install OS service units, expose a listener, authenticate network callers, resolve provider secrets, deploy resources, call external APIs or perform financial/payment actions. The optional batch runner creates only the explicitly bounded standard-library worker threads described above. It provides the local dispatch and permission-checking layer that a separately reviewed host runtime can later own.
+The CLI can run a long-lived foreground worker process, but does not daemonize, install or enable OS service units, expose a listener, authenticate network callers, resolve provider secrets, deploy resources, call external APIs or perform financial/payment actions. The optional batch runner creates only the explicitly bounded standard-library worker threads described above. It provides the local dispatch and permission-checking layer that a separately reviewed host runtime can later own.
 
 It does not merge projects or share data across operator installations. Each installation has its own storage, handler registry, keys and grants.

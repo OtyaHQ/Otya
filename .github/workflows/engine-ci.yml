@@ -84,6 +84,11 @@ jobs:
           test -f "$STORAGE_DB_PATH"
           test "$(stat -c '%a' "$STORAGE_DB_PATH")" = "600"
 
+          cargo run -p otya-engine-cli -- paths --instance ci-worker --create --json
+          cargo run -p otya-engine-cli -- worker enqueue-health-check --config "$STORAGE_CONFIG" --instance ci-worker --json
+          cargo run -p otya-engine-cli -- worker run --config "$STORAGE_CONFIG" --instance ci-worker --once --json
+          cargo run -p otya-engine-cli -- worker status --instance ci-worker --json
+
       - name: Validate example configuration
         run: cargo run -p otya-engine-cli -- config validate --file examples/otya-engine.toml
 

@@ -20,3 +20,6 @@ serde_json.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 otya-engine-storage-sqlite = { path = "../otya-engine-storage-sqlite" }
+fs2.workspace = true
+rustix.workspace = true
+signal-hook.workspace = true

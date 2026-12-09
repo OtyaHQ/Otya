@@ -1,0 +1,16 @@
+[Unit]
+Description=Otya Engine local worker
+After=default.target
+
+[Service]
+Type=simple
+ExecStart=otya worker run --poll-interval-ms 1000 --max-concurrency 1
+ExecStop=otya worker stop
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+KillSignal=SIGTERM
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target
