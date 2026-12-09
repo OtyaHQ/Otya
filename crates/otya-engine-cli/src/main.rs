@@ -152,7 +152,7 @@ enum WorkerCommand {
         #[arg(long, default_value_t = 1000, value_parser = clap::value_parser!(u64).range(100..=60000))]
         poll_interval_ms: u64,
         /// Maximum simultaneous local handler invocations (1-64).
-        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(usize).range(1..=64))]
+        #[arg(long, default_value_t = 1)]
         max_concurrency: usize,
         /// Run exactly one bounded batch and exit. Intended for diagnostics and automation.
         #[arg(long)]
@@ -1215,6 +1215,13 @@ fn worker_run(
     once: bool,
     json: bool,
 ) -> Result<(), String> {
+    if !(100..=60_000).contains(&poll_interval_ms) {
+        return Err("poll interval must be between 100 and 60000 milliseconds".to_owned());
+    }
+    if !(1..=64).contains(&max_concurrency) {
+        return Err("worker concurrency must be between 1 and 64".to_owned());
+    }
+
     let paths = discover_engine_paths_for(instance).map_err(|error| error.to_string())?;
     otya_engine_core::prepare_engine_directories(&paths)
         .map_err(|error| format!("cannot prepare private worker directories: {error}"))?;
@@ -1297,7 +1304,6 @@ fn worker_run(
         }))
     };
 
-    let mut metrics = WorkerMetrics::default();
     let mut final_error = None;
     loop {
         if shutdown.is_requested() {
