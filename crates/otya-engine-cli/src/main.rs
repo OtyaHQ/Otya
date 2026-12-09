@@ -199,13 +199,33 @@ enum ModulesCommand {
         json: bool,
     },
     /// Enable a compiled module without granting any additional capabilities.
-    Enable { module_id: String, #[arg(long, value_name = "NAME")] instance: Option<String> },
+    Enable {
+        module_id: String,
+        #[arg(long, value_name = "NAME")]
+        instance: Option<String>,
+    },
     /// Disable a module while preserving its recorded capability approvals.
-    Disable { module_id: String, #[arg(long, value_name = "NAME")] instance: Option<String> },
+    Disable {
+        module_id: String,
+        #[arg(long, value_name = "NAME")]
+        instance: Option<String>,
+    },
     /// Grant one capability explicitly requested by a compiled module.
-    Grant { module_id: String, #[arg(long, value_name = "CAPABILITY")] capability: String, #[arg(long, value_name = "NAME")] instance: Option<String> },
+    Grant {
+        module_id: String,
+        #[arg(long, value_name = "CAPABILITY")]
+        capability: String,
+        #[arg(long, value_name = "NAME")]
+        instance: Option<String>,
+    },
     /// Revoke one previously granted capability.
-    Revoke { module_id: String, #[arg(long, value_name = "CAPABILITY")] capability: String, #[arg(long, value_name = "NAME")] instance: Option<String> },
+    Revoke {
+        module_id: String,
+        #[arg(long, value_name = "CAPABILITY")]
+        capability: String,
+        #[arg(long, value_name = "NAME")]
+        instance: Option<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -314,11 +334,25 @@ fn run(cli: Cli) -> Result<(), String> {
         },
         #[cfg(target_os = "linux")]
         Command::Modules { command } => match command {
-            ModulesCommand::List { instance, json } => modules_list(instance.as_deref(), json)?,
-            ModulesCommand::Enable { module_id, instance } => module_set_enabled(&module_id, instance.as_deref(), true)?,
-            ModulesCommand::Disable { module_id, instance } => module_set_enabled(&module_id, instance.as_deref(), false)?,
-            ModulesCommand::Grant { module_id, capability, instance } => module_set_capability(&module_id, &capability, instance.as_deref(), true)?,
-            ModulesCommand::Revoke { module_id, capability, instance } => module_set_capability(&module_id, &capability, instance.as_deref(), false)?,
+            ModulesCommand::List { instance, json } => {
+                modules_list(instance.as_deref(), json)?
+            }
+            ModulesCommand::Enable { module_id, instance } => {
+                module_set_enabled(&module_id, instance.as_deref(), true)?
+            }
+            ModulesCommand::Disable { module_id, instance } => {
+                module_set_enabled(&module_id, instance.as_deref(), false)?
+            }
+            ModulesCommand::Grant {
+                module_id,
+                capability,
+                instance,
+            } => module_set_capability(&module_id, &capability, instance.as_deref(), true)?,
+            ModulesCommand::Revoke {
+                module_id,
+                capability,
+                instance,
+            } => module_set_capability(&module_id, &capability, instance.as_deref(), false)?,
         },
     }
     Ok(())
@@ -644,8 +678,10 @@ const MODULE_POLICY_FILE_NAME: &str = "modules.toml";
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ModuleApprovalRecord {
-    #[serde(default)] enabled: bool,
-    #[serde(default)] granted_capabilities: Vec<String>,
+    #[serde(default)]
+    enabled: bool,
+    #[serde(default)]
+    granted_capabilities: Vec<String>,
 }
 
 #[cfg(target_os = "linux")]
@@ -653,16 +689,19 @@ struct ModuleApprovalRecord {
 #[serde(deny_unknown_fields)]
 struct ModulePolicyFile {
     schema_version: u32,
-    #[serde(default)] modules: std::collections::BTreeMap<String, ModuleApprovalRecord>,
+    #[serde(default)]
+    modules: std::collections::BTreeMap<String, ModuleApprovalRecord>,
 }
 
 #[cfg(target_os = "linux")]
 impl Default for ModulePolicyFile {
     fn default() -> Self {
-        Self { schema_version: MODULE_POLICY_SCHEMA_VERSION, modules: std::collections::BTreeMap::new() }
+        Self {
+            schema_version: MODULE_POLICY_SCHEMA_VERSION,
+            modules: std::collections::BTreeMap::new(),
+        }
     }
 }
-
 #[cfg(target_os = "linux")]
 #[derive(serde::Serialize)]
 struct ModuleInventoryItem {
@@ -768,30 +807,59 @@ fn register_local_health_module(
 
 #[cfg(target_os = "linux")]
 fn builtin_module_manifest(module_id: &str) -> Option<&'static ModuleManifest> {
-    match module_id { HEALTH_MODULE_ID => Some(&HEALTH_MODULE_MANIFEST), _ => None }
+    match module_id {
+        HEALTH_MODULE_ID => Some(&HEALTH_MODULE_MANIFEST),
+        _ => None,
+    }
 }
 
 #[cfg(target_os = "linux")]
 fn load_module_policy(directory: &Path) -> Result<ModulePolicyFile, String> {
     let path = directory.join(MODULE_POLICY_FILE_NAME);
     match fs::symlink_metadata(&path) {
-        Ok(_) => otya_engine_core::prepare_private_file(directory, MODULE_POLICY_FILE_NAME)
-            .map_err(|error| format!("module policy file is not safe: {error}"))?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(ModulePolicyFile::default()),
+        Ok(_) => {
+            otya_engine_core::prepare_private_file(directory, MODULE_POLICY_FILE_NAME)
+                .map_err(|error| format!("module policy file is not safe: {error}"))?;
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(ModulePolicyFile::default());
+        }
         Err(error) => return Err(format!("cannot inspect module policy file: {error}")),
-    };
-    let source = fs::read_to_string(&path).map_err(|error| format!("cannot read module policy {}: {error}", path.display()))?;
-    let policy: ModulePolicyFile = toml::from_str(&source).map_err(|error| format!("module policy {} is invalid: {error}", path.display()))?;
-    if policy.schema_version != MODULE_POLICY_SCHEMA_VERSION {
-        return Err(format!("module policy schema {} is unsupported; this engine supports schema {}", policy.schema_version, MODULE_POLICY_SCHEMA_VERSION));
     }
+
+    let source = fs::read_to_string(&path)
+        .map_err(|error| format!("cannot read module policy {}: {error}", path.display()))?;
+    let policy: ModulePolicyFile = toml::from_str(&source)
+        .map_err(|error| format!("module policy {} is invalid: {error}", path.display()))?;
+    if policy.schema_version != MODULE_POLICY_SCHEMA_VERSION {
+        return Err(format!(
+            "module policy schema {} is unsupported; this engine supports schema {}",
+            policy.schema_version, MODULE_POLICY_SCHEMA_VERSION
+        ));
+    }
+
     for (module_id, record) in &policy.modules {
-        OperatorModuleApproval::new(module_id, record.enabled, record.granted_capabilities.iter().cloned())
-            .map_err(|error| format!("invalid approval for module {module_id}: {error}"))?;
+        OperatorModuleApproval::new(
+            module_id,
+            record.enabled,
+            record.granted_capabilities.iter().cloned(),
+        )
+        .map_err(|error| format!("invalid approval for module {module_id}: {error}"))?;
+
         if let Some(manifest) = builtin_module_manifest(module_id) {
-            let requested = manifest.operations.iter().flat_map(|op| op.required_capabilities.iter().copied()).collect::<std::collections::BTreeSet<_>>();
-            if let Some(cap) = record.granted_capabilities.iter().find(|cap| !requested.contains(cap.as_str())) {
-                return Err(format!("module {module_id} has approval for unrequested capability {cap}"));
+            let requested = manifest
+                .operations
+                .iter()
+                .flat_map(|operation| operation.required_capabilities.iter().copied())
+                .collect::<std::collections::BTreeSet<_>>();
+            if let Some(capability) = record
+                .granted_capabilities
+                .iter()
+                .find(|capability| !requested.contains(capability.as_str()))
+            {
+                return Err(format!(
+                    "module {module_id} has approval for unrequested capability {capability}"
+                ));
             }
         }
     }
@@ -800,19 +868,40 @@ fn load_module_policy(directory: &Path) -> Result<ModulePolicyFile, String> {
 
 #[cfg(target_os = "linux")]
 fn save_module_policy(directory: &Path, policy: &ModulePolicyFile) -> Result<PathBuf, String> {
-    if policy.schema_version != MODULE_POLICY_SCHEMA_VERSION { return Err("refusing to write an unsupported module policy schema".to_owned()); }
+    if policy.schema_version != MODULE_POLICY_SCHEMA_VERSION {
+        return Err("refusing to write an unsupported module policy schema".to_owned());
+    }
+
     for (module_id, record) in &policy.modules {
-        OperatorModuleApproval::new(module_id, record.enabled, record.granted_capabilities.iter().cloned())
-            .map_err(|error| format!("invalid approval for module {module_id}: {error}"))?;
+        OperatorModuleApproval::new(
+            module_id,
+            record.enabled,
+            record.granted_capabilities.iter().cloned(),
+        )
+        .map_err(|error| format!("invalid approval for module {module_id}: {error}"))?;
+
         if let Some(manifest) = builtin_module_manifest(module_id) {
-            let requested = manifest.operations.iter().flat_map(|op| op.required_capabilities.iter().copied()).collect::<std::collections::BTreeSet<_>>();
-            if let Some(cap) = record.granted_capabilities.iter().find(|cap| !requested.contains(cap.as_str())) {
-                return Err(format!("refusing approval for unrequested capability {cap} on {module_id}"));
+            let requested = manifest
+                .operations
+                .iter()
+                .flat_map(|operation| operation.required_capabilities.iter().copied())
+                .collect::<std::collections::BTreeSet<_>>();
+            if let Some(capability) = record
+                .granted_capabilities
+                .iter()
+                .find(|capability| !requested.contains(capability.as_str()))
+            {
+                return Err(format!(
+                    "refusing approval for unrequested capability {capability} on {module_id}"
+                ));
             }
         }
     }
-    let serialized = toml::to_string_pretty(policy).map_err(|error| format!("could not serialize module policy: {error}"))?;
-    let contents = format!("# Otya Engine module approvals. Owner-controlled; mode 0600.\n{serialized}");
+
+    let serialized = toml::to_string_pretty(policy)
+        .map_err(|error| format!("could not serialize module policy: {error}"))?;
+    let contents =
+        format!("# Otya Engine module approvals. Owner-controlled; mode 0600.\n{serialized}");
     otya_engine_core::replace_private_file(directory, MODULE_POLICY_FILE_NAME, contents.as_bytes())
         .map_err(|error| format!("could not atomically save module approvals: {error}"))
 }
@@ -820,15 +909,35 @@ fn save_module_policy(directory: &Path, policy: &ModulePolicyFile) -> Result<Pat
 #[cfg(target_os = "linux")]
 fn load_health_module_approval(directory: &Path) -> Result<OperatorModuleApproval, String> {
     let policy = load_module_policy(directory)?;
-    let record = policy.modules.get(HEALTH_MODULE_ID).cloned().unwrap_or_default();
+    let record = policy
+        .modules
+        .get(HEALTH_MODULE_ID)
+        .cloned()
+        .unwrap_or_default();
+
     if !record.enabled {
-        return Err(format!("module {HEALTH_MODULE_ID} is disabled for this installation; explicitly enable it with the command: otya modules enable {HEALTH_MODULE_ID}"));
+        return Err(format!(
+            "module {HEALTH_MODULE_ID} is disabled for this installation; explicitly enable it with the command: otya modules enable {HEALTH_MODULE_ID}"
+        ));
     }
-    let operation = HEALTH_MODULE_OPERATIONS.iter().find(|op| op.kind == LOCAL_SELF_CHECK_KIND)
-        .ok_or_else(|| "local health module manifest is missing its health operation".to_owned())?;
-    if let Some(required) = operation.required_capabilities.iter().find(|cap| !record.granted_capabilities.iter().any(|grant| grant.as_str() == **cap)) {
-        return Err(format!("module {HEALTH_MODULE_ID} is missing required capability approval {required}"));
+
+    let operation = HEALTH_MODULE_OPERATIONS
+        .iter()
+        .find(|operation| operation.kind == LOCAL_SELF_CHECK_KIND)
+        .ok_or_else(|| {
+            "local health module manifest is missing its health operation".to_owned()
+        })?;
+    if let Some(required) = operation.required_capabilities.iter().find(|capability| {
+        !record
+            .granted_capabilities
+            .iter()
+            .any(|grant| grant.as_str() == **capability)
+    }) {
+        return Err(format!(
+            "module {HEALTH_MODULE_ID} is missing required capability approval {required}"
+        ));
     }
+
     OperatorModuleApproval::new(HEALTH_MODULE_ID, true, record.granted_capabilities)
         .map_err(|error| format!("invalid local health module approval: {error}"))
 }
@@ -837,36 +946,128 @@ fn load_health_module_approval(directory: &Path) -> Result<OperatorModuleApprova
 fn modules_list(instance: Option<&str>, json: bool) -> Result<(), String> {
     let paths = discover_engine_paths_for(instance).map_err(|error| error.to_string())?;
     let policy = load_module_policy(&paths.config_dir)?;
-    let health = policy.modules.get(HEALTH_MODULE_ID).cloned().unwrap_or_default();
-    let requested = HEALTH_MODULE_OPERATIONS.iter().flat_map(|op| op.required_capabilities.iter().map(|cap| (*cap).to_owned())).collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>();
-    let executable_operations = if health.enabled && HEALTH_MODULE_OPERATIONS.iter().all(|op| op.required_capabilities.iter().all(|cap| health.granted_capabilities.iter().any(|grant| grant.as_str() == **cap))) {
-        HEALTH_MODULE_OPERATIONS.iter().map(|op| op.kind.to_owned()).collect()
-    } else { Vec::new() };
+    let health = policy
+        .modules
+        .get(HEALTH_MODULE_ID)
+        .cloned()
+        .unwrap_or_default();
+    let requested = HEALTH_MODULE_OPERATIONS
+        .iter()
+        .flat_map(|operation| {
+            operation
+                .required_capabilities
+                .iter()
+                .map(|capability| (*capability).to_owned())
+        })
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    let executable_operations = if health.enabled
+        && HEALTH_MODULE_OPERATIONS.iter().all(|operation| {
+            operation.required_capabilities.iter().all(|capability| {
+                health
+                    .granted_capabilities
+                    .iter()
+                    .any(|grant| grant.as_str() == *capability)
+            })
+        })
+    {
+        HEALTH_MODULE_OPERATIONS
+            .iter()
+            .map(|operation| operation.kind.to_owned())
+            .collect()
+    } else {
+        Vec::new()
+    };
+
     let mut inventory = vec![ModuleInventoryItem {
-        id: HEALTH_MODULE_ID.to_owned(), name: Some(HEALTH_MODULE_MANIFEST.name.to_owned()), version: Some(HEALTH_MODULE_MANIFEST.version.to_owned()),
-        available_in_this_build: true, enabled: health.enabled, requested_capabilities: requested,
-        granted_capabilities: health.granted_capabilities, executable_operations,
+        id: HEALTH_MODULE_ID.to_owned(),
+        name: Some(HEALTH_MODULE_MANIFEST.name.to_owned()),
+        version: Some(HEALTH_MODULE_MANIFEST.version.to_owned()),
+        available_in_this_build: true,
+        enabled: health.enabled,
+        requested_capabilities: requested,
+        granted_capabilities: health.granted_capabilities,
+        executable_operations,
     }];
     for (id, approval) in &policy.modules {
         if id != HEALTH_MODULE_ID {
-            inventory.push(ModuleInventoryItem { id: id.clone(), name: None, version: None, available_in_this_build: false, enabled: approval.enabled, requested_capabilities: Vec::new(), granted_capabilities: approval.granted_capabilities.clone(), executable_operations: Vec::new() });
+            inventory.push(ModuleInventoryItem {
+                id: id.clone(),
+                name: None,
+                version: None,
+                available_in_this_build: false,
+                enabled: approval.enabled,
+                requested_capabilities: Vec::new(),
+                granted_capabilities: approval.granted_capabilities.clone(),
+                executable_operations: Vec::new(),
+            });
         }
     }
+
     if json {
-        let output = serde_json::json!({ "instance": paths.instance, "policy_file": paths.config_dir.join(MODULE_POLICY_FILE_NAME), "schema_version": MODULE_POLICY_SCHEMA_VERSION, "modules": inventory, "dynamic_loading": false });
-        println!("{}", serde_json::to_string_pretty(&output).map_err(|error| error.to_string())?);
+        let output = serde_json::json!({
+            "instance": paths.instance,
+            "policy_file": paths.config_dir.join(MODULE_POLICY_FILE_NAME),
+            "schema_version": MODULE_POLICY_SCHEMA_VERSION,
+            "modules": inventory,
+            "dynamic_loading": false
+        });
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&output).map_err(|error| error.to_string())?
+        );
     } else {
-        println!("Otya module inventory (instance: {})", paths.instance.as_deref().unwrap_or("default"));
-        println!("policy: {}", paths.config_dir.join(MODULE_POLICY_FILE_NAME).display());
+        println!(
+            "Otya module inventory (instance: {})",
+            paths.instance.as_deref().unwrap_or("default")
+        );
+        println!(
+            "policy: {}",
+            paths.config_dir.join(MODULE_POLICY_FILE_NAME).display()
+        );
+
         for module in inventory {
-            let availability = if module.available_in_this_build { "compiled in" } else { "not installed in this build; not loaded" };
+            let availability = if module.available_in_this_build {
+                "compiled in"
+            } else {
+                "not installed in this build; not loaded"
+            };
             println!("- {} ({availability})", module.id);
-            if let Some(name) = module.name { println!("  name: {name}"); }
-            if let Some(version) = module.version { println!("  version: {version}"); }
-            println!("  approval: {}", if module.enabled { "enabled" } else { "disabled" });
-            println!("  requested capabilities: {}", if module.requested_capabilities.is_empty() { "none".to_owned() } else { module.requested_capabilities.join(", ") });
-            println!("  granted capabilities: {}", if module.granted_capabilities.is_empty() { "none".to_owned() } else { module.granted_capabilities.join(", ") });
-            println!("  executable operations: {}", if module.executable_operations.is_empty() { "none".to_owned() } else { module.executable_operations.join(", ") });
+            if let Some(name) = module.name {
+                println!("  name: {name}");
+            }
+            if let Some(version) = module.version {
+                println!("  version: {version}");
+            }
+            println!(
+                "  approval: {}",
+                if module.enabled { "enabled" } else { "disabled" }
+            );
+            println!(
+                "  requested capabilities: {}",
+                if module.requested_capabilities.is_empty() {
+                    "none".to_owned()
+                } else {
+                    module.requested_capabilities.join(", ")
+                }
+            );
+            println!(
+                "  granted capabilities: {}",
+                if module.granted_capabilities.is_empty() {
+                    "none".to_owned()
+                } else {
+                    module.granted_capabilities.join(", ")
+                }
+            );
+            println!(
+                "  executable operations: {}",
+                if module.executable_operations.is_empty() {
+                    "none".to_owned()
+                } else {
+                    module.executable_operations.join(", ")
+                }
+            );
         }
         println!("Dynamic third-party loading: unavailable; configured-only entries are not executable.");
     }
@@ -874,15 +1075,40 @@ fn modules_list(instance: Option<&str>, json: bool) -> Result<(), String> {
 }
 
 #[cfg(target_os = "linux")]
-fn module_set_enabled(module_id: &str, instance: Option<&str>, enabled: bool) -> Result<(), String> {
-    if builtin_module_manifest(module_id).is_none() { return Err(format!("module {module_id} is not compiled into this Otya Engine build")); }
+fn module_set_enabled(
+    module_id: &str,
+    instance: Option<&str>,
+    enabled: bool,
+) -> Result<(), String> {
+    if builtin_module_manifest(module_id).is_none() {
+        return Err(format!(
+            "module {module_id} is not compiled into this Otya Engine build"
+        ));
+    }
+
     let paths = discover_engine_paths_for(instance).map_err(|error| error.to_string())?;
     let mut policy = load_module_policy(&paths.config_dir)?;
-    policy.modules.entry(module_id.to_owned()).or_default().enabled = enabled;
-    otya_engine_core::prepare_engine_config_directory(&paths).map_err(|error| format!("cannot prepare private module policy directory: {error}"))?;
+    policy
+        .modules
+        .entry(module_id.to_owned())
+        .or_default()
+        .enabled = enabled;
+    otya_engine_core::prepare_engine_config_directory(&paths)
+        .map_err(|error| format!("cannot prepare private module policy directory: {error}"))?;
     save_module_policy(&paths.config_dir, &policy)?;
-    println!("Module {module_id}: {}", if enabled { "enabled" } else { "disabled" });
-    println!("Existing capability approvals were {}.", if enabled { "preserved; no new capabilities were granted" } else { "preserved but are inactive while disabled" });
+
+    println!(
+        "Module {module_id}: {}",
+        if enabled { "enabled" } else { "disabled" }
+    );
+    println!(
+        "Existing capability approvals were {}.",
+        if enabled {
+            "preserved; no new capabilities were granted"
+        } else {
+            "preserved but are inactive while disabled"
+        }
+    );
     if !enabled {
         worker_stop(instance, false)?;
         println!("A running worker was asked to stop so the disabled policy takes effect.");
@@ -891,24 +1117,61 @@ fn module_set_enabled(module_id: &str, instance: Option<&str>, enabled: bool) ->
 }
 
 #[cfg(target_os = "linux")]
-fn module_set_capability(module_id: &str, capability: &str, instance: Option<&str>, grant: bool) -> Result<(), String> {
-    let manifest = builtin_module_manifest(module_id).ok_or_else(|| format!("module {module_id} is not compiled into this Otya Engine build"))?;
-    let requested = manifest.operations.iter().any(|operation| operation.required_capabilities.contains(&capability));
-    if !requested { return Err(format!("module {module_id} did not request capability {capability}; Otya will not grant it")); }
+fn module_set_capability(
+    module_id: &str,
+    capability: &str,
+    instance: Option<&str>,
+    grant: bool,
+) -> Result<(), String> {
+    let manifest = builtin_module_manifest(module_id).ok_or_else(|| {
+        format!("module {module_id} is not compiled into this Otya Engine build")
+    })?;
+    let requested = manifest
+        .operations
+        .iter()
+        .any(|operation| operation.required_capabilities.contains(&capability));
+    if !requested {
+        return Err(format!(
+            "module {module_id} did not request capability {capability}; Otya will not grant it"
+        ));
+    }
+
     let paths = discover_engine_paths_for(instance).map_err(|error| error.to_string())?;
     let mut policy = load_module_policy(&paths.config_dir)?;
     let record = policy.modules.entry(module_id.to_owned()).or_default();
     if grant {
-        if !record.granted_capabilities.iter().any(|item| item == capability) { record.granted_capabilities.push(capability.to_owned()); record.granted_capabilities.sort(); }
-    } else { record.granted_capabilities.retain(|item| item != capability); }
+        if !record
+            .granted_capabilities
+            .iter()
+            .any(|item| item == capability)
+        {
+            record.granted_capabilities.push(capability.to_owned());
+            record.granted_capabilities.sort();
+        }
+    } else {
+        record
+            .granted_capabilities
+            .retain(|item| item != capability);
+    }
     let remains_enabled = record.enabled;
-    otya_engine_core::prepare_engine_config_directory(&paths).map_err(|error| format!("cannot prepare private module policy directory: {error}"))?;
+    otya_engine_core::prepare_engine_config_directory(&paths)
+        .map_err(|error| format!("cannot prepare private module policy directory: {error}"))?;
     save_module_policy(&paths.config_dir, &policy)?;
-    println!("Capability {capability}: {} for {module_id}.", if grant { "granted" } else { "revoked" });
-    if !remains_enabled { println!("The module remains disabled; changing a capability never enables it automatically."); }
+
+    println!(
+        "Capability {capability}: {} for {module_id}.",
+        if grant { "granted" } else { "revoked" }
+    );
+    if !remains_enabled {
+        println!(
+            "The module remains disabled; changing a capability never enables it automatically."
+        );
+    }
     if !grant {
         worker_stop(instance, false)?;
-        println!("A running worker was asked to stop so the revoked capability cannot remain active in its current process.");
+        println!(
+            "A running worker was asked to stop so the revoked capability cannot remain active in its current process."
+        );
     }
     Ok(())
 }
@@ -952,7 +1215,9 @@ fn worker_self_check(
             config_path.display()
         ));
     }
-    let policy_dir = discover_engine_paths_for(instance).map_err(|error| error.to_string())?.config_dir;
+    let policy_dir = discover_engine_paths_for(instance)
+        .map_err(|error| error.to_string())?
+        .config_dir;
     let module_approval = load_health_module_approval(&policy_dir)?;
 
     let (database_path, busy_timeout_ms) = match &config.storage {
@@ -1105,16 +1370,37 @@ mod module_policy_tests {
 
     #[test]
     fn module_approvals_persist_and_remain_owner_only() {
-        if geteuid().is_root() { return; }
+        if geteuid().is_root() {
+            return;
+        }
         let nonce = random_hex(8).expect("OS randomness should be available");
         let directory = std::env::temp_dir().join(format!("otya-module-policy-{nonce}"));
         fs::create_dir(&directory).expect("test directory should be created");
         let mut policy = ModulePolicyFile::default();
-        policy.modules.insert(HEALTH_MODULE_ID.to_owned(), ModuleApprovalRecord { enabled: true, granted_capabilities: Vec::new() });
+        policy.modules.insert(
+            HEALTH_MODULE_ID.to_owned(),
+            ModuleApprovalRecord {
+                enabled: true,
+                granted_capabilities: Vec::new(),
+            },
+        );
         let path = save_module_policy(&directory, &policy).expect("policy should save atomically");
         let loaded = load_module_policy(&directory).expect("policy should reload");
-        assert!(loaded.modules.get(HEALTH_MODULE_ID).expect("health approval").enabled);
-        assert_eq!(fs::metadata(&path).expect("policy metadata").permissions().mode() & 0o777, 0o600);
+        assert!(
+            loaded
+                .modules
+                .get(HEALTH_MODULE_ID)
+                .expect("health approval")
+                .enabled
+        );
+        assert_eq!(
+            fs::metadata(&path)
+                .expect("policy metadata")
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
         fs::remove_dir_all(directory).expect("test directory should be removed");
     }
 
@@ -1122,7 +1408,8 @@ mod module_policy_tests {
     fn module_policy_rejects_capabilities_not_requested_by_manifest() {
         let mut policy = ModulePolicyFile::default();
         policy.modules.insert(HEALTH_MODULE_ID.to_owned(), ModuleApprovalRecord { enabled: true, granted_capabilities: vec!["payments.transfer".to_owned()] });
-        let error = save_module_policy(Path::new("/tmp"), &policy).expect_err("unrequested capability must be rejected before writing");
+        let error = save_module_policy(Path::new("/tmp"), &policy)
+            .expect_err("unrequested capability must be rejected before writing");
         assert!(error.contains("unrequested capability"));
     }
 }
@@ -1143,7 +1430,9 @@ mod worker_tests {
 
     #[test]
     fn self_check_runs_through_the_durable_sqlite_supervisor_path() {
-        if geteuid().is_root() { return; }
+        if geteuid().is_root() {
+            return;
+        }
         let suffix = random_hex(8).expect("OS random source should be available");
         let directory = std::env::temp_dir().join(format!(
             "otya-worker-self-check-{}-{suffix}",
@@ -1160,13 +1449,17 @@ mod worker_tests {
         );
         fs::write(&config, config_text).expect("test config should be written");
         let instance = format!("worker-test-{suffix}");
-        let paths = discover_engine_paths_for(Some(&instance)).expect("test instance paths should resolve");
+        let paths = discover_engine_paths_for(Some(&instance))
+            .expect("test instance paths should resolve");
         otya_engine_core::prepare_engine_config_directory(&paths)
             .expect("test instance config directory should be private");
         let mut policy = ModulePolicyFile::default();
         policy.modules.insert(
             HEALTH_MODULE_ID.to_owned(),
-            ModuleApprovalRecord { enabled: true, granted_capabilities: Vec::new() },
+            ModuleApprovalRecord {
+                enabled: true,
+                granted_capabilities: Vec::new(),
+            },
         );
         save_module_policy(&paths.config_dir, &policy)
             .expect("test module policy should be saved for this instance");
@@ -1294,7 +1587,9 @@ fn enqueue_health_check(
 ) -> Result<(), String> {
     let config_path = worker_config_path(config_file, instance)?;
     let config = load_worker_config(&config_path)?;
-    let policy_dir = discover_engine_paths_for(instance).map_err(|error| error.to_string())?.config_dir;
+    let policy_dir = discover_engine_paths_for(instance)
+        .map_err(|error| error.to_string())?
+        .config_dir;
     let _module_approval = load_health_module_approval(&policy_dir)?;
     let store = open_worker_store(&config)?;
     let suffix = random_hex(16)?;
@@ -1548,7 +1843,9 @@ fn worker_run(
 
     let config_path = worker_config_path(config_file, instance)?;
     let config = load_worker_config(&config_path)?;
-    let policy_dir = discover_engine_paths_for(instance).map_err(|error| error.to_string())?.config_dir;
+    let policy_dir = discover_engine_paths_for(instance)
+        .map_err(|error| error.to_string())?
+        .config_dir;
     let module_approval = load_health_module_approval(&policy_dir)?;
     let store = open_worker_store(&config)?;
     let clock = SystemClock;
