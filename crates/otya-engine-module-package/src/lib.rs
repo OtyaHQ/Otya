@@ -126,7 +126,9 @@ pub enum PackageError {
     ExecutableTooLarge { maximum: u64 },
     #[error("executable bytes do not match the signed manifest digest")]
     ExecutableDigestMismatch,
-    #[error("module package release would roll back installed module {module_id} from sequence {installed} to {candidate}")]
+    #[error(
+        "module package release would roll back installed module {module_id} from sequence {installed} to {candidate}"
+    )]
     RollbackDetected {
         module_id: String,
         installed: u64,
@@ -165,10 +167,7 @@ impl ModulePackageManifest {
         for mut operation in operations {
             push_string(&mut bytes, &operation.kind)?;
             operation.required_capabilities.sort();
-            push_u32(
-                &mut bytes,
-                operation.required_capabilities.len() as u32,
-            );
+            push_u32(&mut bytes, operation.required_capabilities.len() as u32);
             for capability in operation.required_capabilities {
                 push_string(&mut bytes, &capability)?;
             }
@@ -186,26 +185,36 @@ impl ModulePackageManifest {
             return Err(PackageError::InvalidManifest("unsupported format version"));
         }
         if !valid_module_id(&self.module_id) {
-            return Err(PackageError::InvalidManifest("module ID must be reverse-DNS style"));
+            return Err(PackageError::InvalidManifest(
+                "module ID must be reverse-DNS style",
+            ));
         }
         if self.name.trim().is_empty()
             || self.name.len() > MAX_MODULE_NAME_BYTES
             || self.name.chars().any(char::is_control)
         {
-            return Err(PackageError::InvalidManifest("name must be 1-128 printable characters"));
+            return Err(PackageError::InvalidManifest(
+                "name must be 1-128 printable characters",
+            ));
         }
         if self.module_version.trim().is_empty()
             || self.module_version.len() > MAX_MODULE_VERSION_BYTES
             || !self.module_version.is_ascii()
             || self.module_version.chars().any(char::is_whitespace)
         {
-            return Err(PackageError::InvalidManifest("module version must be non-empty ASCII"));
+            return Err(PackageError::InvalidManifest(
+                "module version must be non-empty ASCII",
+            ));
         }
         if self.release_sequence == 0 {
-            return Err(PackageError::InvalidManifest("release sequence must be non-zero"));
+            return Err(PackageError::InvalidManifest(
+                "release sequence must be non-zero",
+            ));
         }
         if self.module_api_version == 0 {
-            return Err(PackageError::InvalidManifest("module API version must be non-zero"));
+            return Err(PackageError::InvalidManifest(
+                "module API version must be non-zero",
+            ));
         }
         if self.operations.is_empty() || self.operations.len() > MAX_MODULE_OPERATIONS {
             return Err(PackageError::InvalidManifest("module must declare 1-64 operations"));
@@ -232,7 +241,9 @@ impl ModulePackageManifest {
             let mut capabilities = BTreeSet::new();
             for capability in &operation.required_capabilities {
                 if !valid_identifier(capability, MAX_CAPABILITY_BYTES) {
-                    return Err(PackageError::InvalidManifest("invalid capability identifier"));
+                    return Err(PackageError::InvalidManifest(
+                "invalid capability identifier",
+            ));
                 }
                 if !capabilities.insert(capability) {
                     return Err(PackageError::InvalidManifest("duplicate capability"));
@@ -264,10 +275,7 @@ impl TrustStore {
 
     /// Add a publisher using its raw 32-byte Ed25519 verifying key.
     /// Returns the deterministic key ID that must appear in signed packages.
-    pub fn trust_publisher(
-        &mut self,
-        public_key: [u8; 32],
-    ) -> Result<String, PackageError> {
+    pub fn trust_publisher(&mut self, public_key: [u8; 32]) -> Result<String, PackageError> {
         VerifyingKey::from_bytes(&public_key).map_err(|_| PackageError::InvalidPublicKey)?;
         let key_id = publisher_key_id(&public_key);
         if self.publishers.contains_key(&key_id) {
@@ -285,10 +293,7 @@ impl TrustStore {
     }
 
     /// Import a record from owner-controlled storage, validating key identity.
-    pub fn import_record(
-        &mut self,
-        record: TrustedPublisherRecord,
-    ) -> Result<(), PackageError> {
+    pub fn import_record(&mut self, record: TrustedPublisherRecord) -> Result<(), PackageError> {
         validate_key_id(&record.key_id)?;
         VerifyingKey::from_bytes(&record.public_key).map_err(|_| PackageError::InvalidPublicKey)?;
         let expected = publisher_key_id(&record.public_key);
@@ -323,8 +328,7 @@ impl TrustStore {
         if publisher.revoked {
             return Err(PackageError::RevokedPublisher(key_id.to_owned()));
         }
-        VerifyingKey::from_bytes(&publisher.public_key)
-            .map_err(|_| PackageError::InvalidPublicKey)
+        VerifyingKey::from_bytes(&publisher.public_key).map_err(|_| PackageError::InvalidPublicKey)
     }
 }
 
@@ -344,10 +348,7 @@ impl InstallLedger {
 
     /// Record only a package that has already passed signature and byte checks.
     /// The host must persist the updated ledger atomically in private storage.
-    pub fn record_verified(
-        &mut self,
-        package: &VerifiedModulePackage,
-    ) -> Result<(), PackageError> {
+    pub fn record_verified(&mut self, package: &VerifiedModulePackage) -> Result<(), PackageError> {
         self.validate()?;
         let module_id = package.manifest.module_id.clone();
         let candidate = InstalledModuleRecord {
@@ -399,7 +400,11 @@ impl InstallLedger {
         Ok(())
     }
 
-    fn check_candidate(&self, manifest: &ModulePackageManifest, digest: &[u8; 32]) -> Result<(), PackageError> {
+    fn check_candidate(
+        &self,
+        manifest: &ModulePackageManifest,
+        digest: &[u8; 32],
+    ) -> Result<(), PackageError> {
         self.validate()?;
         if let Some(current) = self.installed.get(&manifest.module_id) {
             let rollback = manifest.release_sequence < current.release_sequence
@@ -500,7 +505,9 @@ fn hash_executable<R: Read>(mut reader: R) -> Result<[u8; 32], PackageError> {
     }
 
     if total == 0 {
-        return Err(PackageError::InvalidManifest("executable must not be empty"));
+        return Err(PackageError::InvalidManifest(
+            "executable must not be empty",
+        ));
     }
     Ok(hasher.finalize().into())
 }
@@ -589,7 +596,10 @@ mod tests {
             signing_key_id: key_id,
             signature: Vec::new(),
         };
-        package.signature = signing_key.sign(&package.signing_bytes().expect("signing bytes")).to_bytes().to_vec();
+        package.signature = signing_key
+            .sign(&package.signing_bytes().expect("signing bytes"))
+            .to_bytes()
+            .to_vec();
         package
     }
 
@@ -710,8 +720,7 @@ mod tests {
             Err(PackageError::RollbackDetected { .. })
         ));
 
-        let same_sequence_replacement =
-            signed_package(&signing_key, b"replacement build", 10);
+        let same_sequence_replacement = signed_package(&signing_key, b"replacement build", 10);
         assert!(matches!(
             verify_package(
                 &same_sequence_replacement,
@@ -743,7 +752,9 @@ mod tests {
         )
         .expect("first package");
         let mut ledger = InstallLedger::new();
-        ledger.record_verified(&first_verified).expect("record first");
+        ledger
+            .record_verified(&first_verified)
+            .expect("record first");
 
         let second_bytes = b"release two";
         let second = signed_package(&signing_key, second_bytes, 2);
@@ -771,8 +782,13 @@ mod tests {
         right.operations.reverse();
         right.operations[0].required_capabilities.reverse();
 
-        assert_eq!(left.canonical_bytes().expect("canonical"), right.canonical_bytes().expect("canonical"));
-        right.operations[0].required_capabilities.push("echo.read".to_owned());
+        assert_eq!(
+            left.canonical_bytes().expect("canonical"),
+            right.canonical_bytes().expect("canonical")
+        );
+        right.operations[0]
+            .required_capabilities
+            .push("echo.read".to_owned());
         assert!(matches!(
             right.canonical_bytes(),
             Err(PackageError::InvalidManifest(_))
@@ -788,8 +804,23 @@ mod tests {
             Err(PackageError::InvalidManifest(_))
         ));
 
-        let valid_manifest = manifest(b"not empty", 1);
         let signing_key = SigningKey::from_bytes(&[12_u8; 32]);
+        let empty_package = signed_package(&signing_key, b"", 1);
+        let mut empty_trust = TrustStore::new();
+        empty_trust
+            .trust_publisher(signing_key.verifying_key().to_bytes())
+            .expect("trust publisher");
+        assert!(matches!(
+            verify_package(
+                &empty_package,
+                Cursor::new(b""),
+                &empty_trust,
+                &InstallLedger::new()
+            ),
+            Err(PackageError::InvalidManifest("executable must not be empty"))
+        ));
+
+        let valid_manifest = manifest(b"not empty", 1);
         let mut package = signed_package(&signing_key, b"not empty", 1);
         package.signature.truncate(12);
         let mut trust = TrustStore::new();
