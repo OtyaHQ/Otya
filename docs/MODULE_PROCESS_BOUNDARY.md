@@ -7,7 +7,7 @@ The workspace now has two experimental foundations:
 - `otya-engine-module-protocol` defines version 1 of a bounded JSON-over-pipe protocol, host-side session state, request correlation and per-launch HMAC authentication.
 - `otya-engine-module-package` verifies a publisher-signed canonical manifest, validates the exact executable byte stream against its signed SHA-256 digest, checks publisher trust/revocation, and exposes an install-ledger model for rollback protection.
 
-Neither crate is a process launcher or an operating-system sandbox. The current CLI does not launch third-party module processes, pass inherited secret descriptors, persist publisher trust roots or rollback records, or apply an OS sandbox. Do not interpret these libraries as permission to execute third-party code. Current module support remains statically linked trusted code.
+Neither crate is a process launcher or an operating-system sandbox. The Linux CLI now persists trusted publisher keys and their revocation status per installation in an owner-only `publishers.toml` file. It still does not launch third-party module processes, pass inherited secret descriptors, persist accepted package rollback records, or apply an OS sandbox. Do not interpret these libraries as permission to execute third-party code. Current module support remains statically linked trusted code.
 
 ## Signed package verification foundation
 
@@ -23,7 +23,7 @@ The `otya-engine-module-package` crate:
 - Checks a per-module monotonically increasing release sequence. A lower sequence, or a different package reusing the installed sequence, is rejected.
 - Exposes a typed install ledger so a host can persist accepted versions.
 
-The trust store and install ledger are data models only: the crate does not persist either one. The installation host must store them in owner-controlled private storage and update the ledger atomically after a package is successfully installed. A valid signature authenticates the publisher and package contents; it is not operator approval and does not grant capabilities.
+The package crate's trust store and install ledger are data models; the crate itself does not persist either one. The Linux CLI separately provides per-installation publisher-key persistence, explicit trust and revocation commands in `publishers.toml`, with owner-only permissions and atomic replacement. Those records are not yet automatically loaded by a package-install/verification command because no such installer exists. The install ledger remains in-memory only and must be persisted atomically by a future installation host after a package is successfully installed. A valid signature authenticates publisher and package contents; it is not operator approval and does not grant capabilities.
 
 The package verifier consumes the executable byte stream provided by its caller. Before launch, the future installer/launcher must ensure that the bytes verified are the same immutable file later executed, use protected installation paths, and prevent path substitution or time-of-check/time-of-use races. The verifier does not unpack archives or install files.
 
@@ -60,7 +60,7 @@ A deadline is carried in each invocation, but this protocol crate does not enfor
 ## Host responsibilities still required
 
 Before third-party code can be enabled, a reviewed launcher and installer must add:
-- secure persistence and administration of trusted publisher roots, including a documented root provisioning and key-rotation process;
+- a documented publisher-root provisioning and key-rotation process, and integration of the existing per-installation `publishers.toml` trust records with the package installer;
 - secure persistence and atomic updates of the install ledger, plus protected install paths and a no-substitution verified-file handoff;
 - package/container unpacking and installation rules, with path traversal and symlink protections;
 - a fixed executable path and argument contract, with no shell evaluation;
