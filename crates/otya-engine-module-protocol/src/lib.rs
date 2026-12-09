@@ -558,7 +558,7 @@ mod tests {
     }
 
     #[test]
-    fn hmac_sha256_matches_rfc_style_known_vector() {
+    fn hmac_sha256_matches_known_vector() {
         let actual = hmac_sha256(&[0x0b; 32], b"Hi There");
         let expected = [
             0x19, 0x8a, 0x60, 0x7e, 0xb4, 0x4b, 0xfb, 0xc6, 0x99, 0x03, 0xa0, 0xf1, 0xcf, 0x2b,
