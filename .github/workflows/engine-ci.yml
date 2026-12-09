@@ -90,8 +90,8 @@ jobs:
           PUBLISHER_KEY="d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
           cargo run -p otya-engine-cli -- publishers list --instance ci-worker --json
           PUBLISHER_OUTPUT="$(cargo run -p otya-engine-cli -- publishers trust --public-key "$PUBLISHER_KEY" --instance ci-worker)"
-          printf '%s\\n' "$PUBLISHER_OUTPUT"
-          PUBLISHER_ID="$(printf '%s\\n' "$PUBLISHER_OUTPUT" | sed -n 's/^Trusted publisher \\([^ ]*\\) for this Otya installation\\.$/\\1/p')"
+          printf '%s\n' "$PUBLISHER_OUTPUT"
+          PUBLISHER_ID="$(printf '%s\n' "$PUBLISHER_OUTPUT" | sed -n 's/^Trusted publisher \([^ ]*\) for this Otya installation\.$/\1/p')"
           test -n "$PUBLISHER_ID"
           PUBLISHER_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/otya-engine/instances/ci-worker/publishers.toml"
           test -f "$PUBLISHER_FILE"
