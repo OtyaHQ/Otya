@@ -17,6 +17,7 @@ pub const MAX_FRAME_BYTES: usize = 256 * 1024;
 pub const MAX_PAYLOAD_BYTES: usize = 64 * 1024;
 pub const MAX_MODULE_ID_BYTES: usize = 120;
 pub const MAX_OPERATION_KIND_BYTES: usize = 128;
+pub const MAX_MODULE_OPERATIONS: usize = 64;
 pub const MAX_FAILURE_CODE_BYTES: usize = 80;
 
 const AUTH_DOMAIN: &[u8] = b"otya-engine-module-auth-v1\0";
@@ -107,6 +108,8 @@ pub enum ProtocolError {
     NoRequestInFlight,
     #[error("module response request ID does not match the active invocation")]
     UnexpectedRequestId,
+    #[error("operation is not declared by the approved module manifest: {0}")]
+    UndeclaredOperation(String),
     #[error("module sent a message that is invalid in the current session state")]
     UnexpectedMessage,
     #[error("module protocol I/O failed: {0}")]
@@ -121,6 +124,7 @@ pub enum ProtocolError {
 /// one in-flight invocation, and rejects stale or unsolicited responses.
 pub struct ModuleProtocolSession {
     challenge: AuthChallenge,
+    allowed_operations: std::collections::BTreeSet<String>,
     expected_proof: [u8; 32],
     authenticated: bool,
     in_flight_request: Option<u64>,
@@ -133,6 +137,7 @@ impl ModuleProtocolSession {
     /// it in argv, environment variables, module metadata or logs.
     pub fn new(
         module_id: impl Into<String>,
+        allowed_operations: impl IntoIterator<Item = String>,
         manifest_sha256: [u8; 32],
         nonce: [u8; 32],
         launch_secret: [u8; 32],
@@ -144,9 +149,23 @@ impl ModuleProtocolSession {
             nonce,
         };
         validate_challenge(&challenge)?;
+
+        let prefix = format!("{}.", challenge.module_id);
+        let mut allowed = std::collections::BTreeSet::new();
+        for operation in allowed_operations {
+            if !valid_operation_kind(&operation) || !operation.starts_with(&prefix) {
+                return Err(ProtocolError::InvalidField("allowed_operations"));
+            }
+            allowed.insert(operation);
+        }
+        if allowed.is_empty() || allowed.len() > MAX_MODULE_OPERATIONS {
+            return Err(ProtocolError::InvalidField("allowed_operations"));
+        }
+
         let expected_proof = authentication_proof(&challenge, &launch_secret);
         Ok(Self {
             challenge,
+            allowed_operations: allowed,
             expected_proof,
             authenticated: false,
             in_flight_request: None,
@@ -232,9 +251,13 @@ impl ModuleProtocolSession {
         if self.in_flight_request.is_some() {
             return Err(ProtocolError::RequestAlreadyInFlight);
         }
+        let operation = operation.into();
+        if !self.allowed_operations.contains(&operation) {
+            return Err(ProtocolError::UndeclaredOperation(operation));
+        }
         let message = HostMessage::Invoke {
             request_id,
-            operation: operation.into(),
+            operation,
             deadline_unix_ms,
             payload,
         };
@@ -529,6 +552,7 @@ mod tests {
     fn session() -> ModuleProtocolSession {
         ModuleProtocolSession::new(
             MODULE_ID,
+            vec!["org.otya.tests.echo.run".to_owned()],
             [0x42; 32],
             [0x17; 32],
             [0x99; 32],
@@ -583,6 +607,7 @@ mod tests {
 
         let mut different_module = ModuleProtocolSession::new(
             "org.otya.tests.other",
+            vec!["org.otya.tests.other.run".to_owned()],
             [0x42; 32],
             [0x17; 32],
             [0x99; 32],
@@ -598,6 +623,7 @@ mod tests {
 
         let mut different_manifest = ModuleProtocolSession::new(
             MODULE_ID,
+            vec!["org.otya.tests.echo.run".to_owned()],
             [0x43; 32],
             [0x17; 32],
             [0x99; 32],
@@ -627,6 +653,7 @@ mod tests {
 
         let mut fresh_launch = ModuleProtocolSession::new(
             MODULE_ID,
+            vec!["org.otya.tests.echo.run".to_owned()],
             [0x42; 32],
             [0x18; 32],
             [0x99; 32],
@@ -660,8 +687,12 @@ mod tests {
             }
         ));
         assert!(matches!(
-            host.begin_invocation(REQUEST_ID + 1, "org.otya.tests.echo.run", 101, payload),
+            host.begin_invocation(REQUEST_ID + 1, "org.otya.tests.echo.run", 101, payload.clone()),
             Err(ProtocolError::RequestAlreadyInFlight)
+        ));
+        assert!(matches!(
+            host.begin_invocation(REQUEST_ID + 2, "org.otya.tests.echo.delete", 101, payload),
+            Err(ProtocolError::UndeclaredOperation(_))
         ));
     }
 
