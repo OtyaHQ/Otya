@@ -2422,7 +2422,10 @@ fn acquire_package_install_lock(state_dir: &Path) -> Result<File, String> {
         ));
     }
     fchmod(&fd, Mode::from_raw_mode(0o600)).map_err(|error| {
-        format!("cannot secure package installation lock {}: {error}", path.display())
+        format!(
+            "cannot secure package installation lock {}: {error}",
+            path.display()
+        )
     })?;
     let file = File::from(fd);
     fs2::FileExt::try_lock_exclusive(&file).map_err(|error| {
