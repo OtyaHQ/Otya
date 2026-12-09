@@ -415,7 +415,7 @@ fn run(cli: Cli) -> Result<(), String> {
                 instance,
                 initialize,
                 json,
-            } => package_ledger_list(instance.as_deref(), initialize, json)?
+            } => package_ledger_list(instance.as_deref(), initialize, json)?,
         },
         #[cfg(target_os = "linux")]
         Command::Publishers { command } => match command {
@@ -1068,11 +1068,7 @@ fn save_install_ledger(directory: &Path, ledger: &InstallLedger) -> Result<PathB
 }
 
 #[cfg(target_os = "linux")]
-fn package_ledger_list(
-    instance: Option<&str>,
-    initialize: bool,
-    json: bool,
-) -> Result<(), String> {
+fn package_ledger_list(instance: Option<&str>, initialize: bool, json: bool) -> Result<(), String> {
     let paths = discover_engine_paths_for(instance).map_err(|error| error.to_string())?;
     let ledger_path = paths.config_dir.join(INSTALL_LEDGER_FILE_NAME);
     if initialize && !ledger_path.exists() {
