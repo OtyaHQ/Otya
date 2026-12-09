@@ -8,6 +8,7 @@ members = [
     "crates/otya-engine-supervisor",
     "crates/otya-engine-modules",
     "crates/otya-engine-module-protocol",
+    "crates/otya-engine-module-package",
     "examples/catalog-app",
 ]
 resolver = "3"
