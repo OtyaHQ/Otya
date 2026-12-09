@@ -203,10 +203,7 @@ pub fn create_private_executable_file(
 }
 
 /// Seal a verified payload as owner-readable/executable and non-writable.
-pub fn seal_private_executable_file(
-    file: &File,
-    path: &Path,
-) -> Result<(), SecureFsError> {
+pub fn seal_private_executable_file(file: &File, path: &Path) -> Result<(), SecureFsError> {
     if geteuid().is_root() {
         return Err(SecureFsError::RunningAsRoot);
     }
