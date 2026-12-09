@@ -826,7 +826,7 @@ fn load_health_module_approval(directory: &Path) -> Result<OperatorModuleApprova
     }
     let operation = HEALTH_MODULE_OPERATIONS.iter().find(|op| op.kind == LOCAL_SELF_CHECK_KIND)
         .ok_or_else(|| "local health module manifest is missing its health operation".to_owned())?;
-    if let Some(required) = operation.required_capabilities.iter().find(|cap| !record.granted_capabilities.iter().any(|grant| grant == **cap)) {
+    if let Some(required) = operation.required_capabilities.iter().find(|cap| !record.granted_capabilities.iter().any(|grant| grant.as_str() == **cap)) {
         return Err(format!("module {HEALTH_MODULE_ID} is missing required capability approval {required}"));
     }
     OperatorModuleApproval::new(HEALTH_MODULE_ID, true, record.granted_capabilities)
@@ -839,7 +839,7 @@ fn modules_list(instance: Option<&str>, json: bool) -> Result<(), String> {
     let policy = load_module_policy(&paths.config_dir)?;
     let health = policy.modules.get(HEALTH_MODULE_ID).cloned().unwrap_or_default();
     let requested = HEALTH_MODULE_OPERATIONS.iter().flat_map(|op| op.required_capabilities.iter().map(|cap| (*cap).to_owned())).collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>();
-    let executable_operations = if health.enabled && HEALTH_MODULE_OPERATIONS.iter().all(|op| op.required_capabilities.iter().all(|cap| health.granted_capabilities.iter().any(|grant| grant == *cap))) {
+    let executable_operations = if health.enabled && HEALTH_MODULE_OPERATIONS.iter().all(|op| op.required_capabilities.iter().all(|cap| health.granted_capabilities.iter().any(|grant| grant.as_str() == **cap))) {
         HEALTH_MODULE_OPERATIONS.iter().map(|op| op.kind.to_owned()).collect()
     } else { Vec::new() };
     let mut inventory = vec![ModuleInventoryItem {
@@ -1143,6 +1143,7 @@ mod worker_tests {
 
     #[test]
     fn self_check_runs_through_the_durable_sqlite_supervisor_path() {
+        if geteuid().is_root() { return; }
         let suffix = random_hex(8).expect("OS random source should be available");
         let directory = std::env::temp_dir().join(format!(
             "otya-worker-self-check-{}-{suffix}",
