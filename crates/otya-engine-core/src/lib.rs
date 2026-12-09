@@ -40,6 +40,7 @@ pub use secure_fs::{
     create_private_file, create_private_subdirectory, prepare_engine_config_directory,
     prepare_engine_directories, prepare_private_directory, prepare_private_file,
     publish_private_subdirectory, replace_private_file, seal_private_executable_file,
+    sync_private_directory,
 };
 
 /// Version of the configuration schema understood by this core release.
