@@ -7,7 +7,7 @@ use std::{
 };
 
 use rustix::{
-    fs::{AtFlags, Mode, OFlags, fchmod, fstat, fsync, mkdirat, open, openat, unlinkat},
+    fs::{AtFlags, Mode, OFlags, fchmod, fstat, fsync, mkdirat, open, openat, renameat, unlinkat},
     io::Errno,
     process::geteuid,
 };
@@ -334,6 +334,104 @@ pub fn create_private_file(
     Ok(file_path)
 }
 
+/// Atomically create or replace an operator-owned private file.
+///
+/// The target is checked without following symlinks. New contents are written
+/// and synced to a unique mode-0600 sibling before an atomic rename publishes
+/// them. The parent directory is opened and retained by descriptor throughout.
+pub fn replace_private_file(
+    directory: &Path,
+    file_name: &str,
+    contents: &[u8],
+) -> Result<PathBuf, SecureFsError> {
+    if geteuid().is_root() {
+        return Err(SecureFsError::RunningAsRoot);
+    }
+    validate_file_name(file_name)?;
+
+    let (directory_fd, _, _) = open_verified_private_directory(directory)?;
+    let file_path = directory.join(file_name);
+    let expected_uid = geteuid().as_raw() as u64;
+
+    match openat(
+        &directory_fd,
+        file_name,
+        OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+        Mode::empty(),
+    ) {
+        Ok(existing_fd) => {
+            let metadata = fstat(&existing_fd)
+                .map_err(|error| io_error("inspect replacement target", &file_path, error))?;
+            if metadata.st_mode & 0o170000 != 0o100000 {
+                return Err(SecureFsError::NotRegularFile(file_path));
+            }
+            let owner_uid = u64::from(metadata.st_uid);
+            if owner_uid != expected_uid {
+                return Err(SecureFsError::WrongFileOwner {
+                    path: file_path,
+                    expected_uid,
+                    actual_uid: owner_uid,
+                });
+            }
+            fchmod(&existing_fd, Mode::from_raw_mode(0o600))
+                .map_err(|error| io_error("secure replacement target", &file_path, error))?;
+        }
+        Err(error) if error == Errno::NOENT => {}
+        Err(error) => return Err(io_error("inspect replacement target", &file_path, error)),
+    }
+
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let temporary_name = format!(".{file_name}.tmp-{}-{nonce}", std::process::id());
+    validate_file_name(&temporary_name)?;
+    let temporary_path = directory.join(&temporary_name);
+    let temporary_fd = openat(
+        &directory_fd,
+        temporary_name.as_str(),
+        OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC | OFlags::NOFOLLOW,
+        Mode::from_raw_mode(0o600),
+    )
+    .map_err(|error| io_error("create replacement temporary file", &temporary_path, error))?;
+
+    let mut temporary_file = std::fs::File::from(temporary_fd);
+    let write_result = (|| -> io::Result<()> {
+        fchmod(&temporary_file, Mode::from_raw_mode(0o600)).map_err(io::Error::from)?;
+        temporary_file.write_all(contents)?;
+        temporary_file.sync_all()
+    })();
+    if let Err(write_error) = write_result {
+        drop(temporary_file);
+        return match unlinkat(&directory_fd, temporary_name.as_str(), AtFlags::empty()) {
+            Ok(()) => Err(SecureFsError::Io {
+                operation: "write replacement file",
+                path: temporary_path,
+                source: write_error,
+            }),
+            Err(cleanup_error) => Err(SecureFsError::FileWriteCleanup {
+                path: temporary_path,
+                write_error,
+                cleanup_error: cleanup_error.into(),
+            }),
+        };
+    }
+    drop(temporary_file);
+
+    if let Err(error) = renameat(
+        &directory_fd,
+        temporary_name.as_str(),
+        &directory_fd,
+        file_name,
+    ) {
+        let _ = unlinkat(&directory_fd, temporary_name.as_str(), AtFlags::empty());
+        return Err(io_error("atomically publish replacement file", &file_path, error));
+    }
+    fsync(&directory_fd)
+        .map_err(|error| io_error("sync replacement parent directory", &file_path, error))?;
+    Ok(file_path)
+}
+
 /// Open an existing operator-owned regular file without following symlinks.
 ///
 /// The parent directory is verified with the same no-follow descriptor walk as
@@ -451,6 +549,44 @@ mod tests {
                 & 0o777,
             0o600
         );
+    }
+
+    #[test]
+    fn atomically_replaces_private_file_and_preserves_owner_only_mode() {
+        if geteuid().is_root() {
+            return;
+        }
+        let root = temporary_root("atomic-replace");
+        let config_dir = root.join("config");
+        ensure_private_directory("configuration", &config_dir)
+            .expect("config directory should be prepared");
+        let path = create_private_file(&config_dir, "modules.toml", b"old = true\\n")
+            .expect("initial file should be created");
+        replace_private_file(&config_dir, "modules.toml", b"new = true\\n")
+            .expect("private file should be replaced");
+        assert_eq!(fs::read(&path).expect("replacement should be readable"), b"new = true\\n");
+        assert_eq!(
+            fs::metadata(&path).expect("metadata should exist").permissions().mode() & 0o777,
+            0o600
+        );
+        fs::remove_dir_all(root).expect("test directory should be removed");
+    }
+
+    #[test]
+    fn atomic_replace_refuses_symlink_targets() {
+        if geteuid().is_root() {
+            return;
+        }
+        let root = temporary_root("atomic-symlink");
+        let config_dir = root.join("config");
+        ensure_private_directory("configuration", &config_dir)
+            .expect("config directory should be prepared");
+        let target = root.join("outside");
+        fs::write(&target, b"keep").expect("target should be written");
+        symlink(&target, config_dir.join("modules.toml")).expect("symlink should be created");
+        assert!(replace_private_file(&config_dir, "modules.toml", b"replace").is_err());
+        assert_eq!(fs::read(&target).expect("target should remain"), b"keep");
+        fs::remove_dir_all(root).expect("test directory should be removed");
     }
 
     #[test]
