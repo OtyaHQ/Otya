@@ -113,10 +113,7 @@ pub fn sync_private_directory(path: &Path) -> Result<(), SecureFsError> {
 }
 
 /// Exclusively create one private child directory without following symlinks.
-pub fn create_private_subdirectory(
-    parent: &Path,
-    name: &str,
-) -> Result<PathBuf, SecureFsError> {
+pub fn create_private_subdirectory(parent: &Path, name: &str) -> Result<PathBuf, SecureFsError> {
     if geteuid().is_root() {
         return Err(SecureFsError::RunningAsRoot);
     }
