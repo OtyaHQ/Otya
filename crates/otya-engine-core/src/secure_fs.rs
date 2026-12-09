@@ -573,7 +573,11 @@ mod tests {
             b"new = true\n"
         );
         assert_eq!(
-            fs::metadata(&path).expect("metadata should exist").permissions().mode() & 0o777,
+            fs::metadata(&path)
+                .expect("metadata should exist")
+                .permissions()
+                .mode()
+                & 0o777,
             0o600
         );
         fs::remove_dir_all(root).expect("test directory should be removed");
