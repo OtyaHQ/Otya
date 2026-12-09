@@ -1240,8 +1240,9 @@ fn package_install(
 
     let executable_path = stage_dir.join("module.bin");
     let mut staged_executable =
-        otya_engine_core::create_private_executable_file(&stage_dir, "module.bin")
-            .map_err(|error| format!("cannot create non-executable module staging file: {error}"))?;
+        otya_engine_core::create_private_executable_file(&stage_dir, "module.bin").map_err(
+            |error| format!("cannot create non-executable module staging file: {error}"),
+        )?;
     let copied = io::copy(archive.executable_mut(), &mut staged_executable)
         .map_err(|error| format!("cannot stage module executable payload: {error}"))?;
     if copied == 0 {
