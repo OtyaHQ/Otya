@@ -12,9 +12,7 @@
 //! operation payload. Store a reference to an operator-controlled secret
 //! instead. The lease token is hashed before it is persisted.
 
-use otya_engine_core::{
-    MAX_STORAGE_SCAN_LIMIT, Storage, StorageError, StorageTransaction,
-};
+use otya_engine_core::{MAX_STORAGE_SCAN_LIMIT, Storage, StorageError, StorageTransaction};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -183,7 +181,11 @@ impl<'a> OperationQueue<'a> {
             MAX_IDEMPOTENCY_KEY_BYTES,
             false,
         )?;
-        validate_json_size(&request.payload, MAX_PAYLOAD_BYTES, OperationError::PayloadTooLarge)?;
+        validate_json_size(
+            &request.payload,
+            MAX_PAYLOAD_BYTES,
+            OperationError::PayloadTooLarge,
+        )?;
 
         if !(1..=MAX_ATTEMPTS).contains(&request.max_attempts) {
             return Err(OperationError::InvalidField("max_attempts"));
@@ -238,18 +240,10 @@ impl<'a> OperationQueue<'a> {
         };
 
         put_record(&mut *transaction, &record)?;
+        transaction.put(STORAGE_NAMESPACE, &idempotency_key, request.id.as_bytes())?;
         transaction.put(
             STORAGE_NAMESPACE,
-            &idempotency_key,
-            request.id.as_bytes(),
-        )?;
-        transaction.put(
-            STORAGE_NAMESPACE,
-            &ready_storage_key(
-                &record.scope,
-                record.available_at_ms,
-                &record.id,
-            ),
+            &ready_storage_key(&record.scope, record.available_at_ms, &record.id),
             b"1",
         )?;
 
@@ -300,11 +294,8 @@ impl<'a> OperationQueue<'a> {
         recover_expired_leases(&mut *transaction, scope, now_ms)?;
 
         let ready_prefix = scoped_index_prefix(READY_PREFIX, scope);
-        let entries = transaction.scan_prefix(
-            STORAGE_NAMESPACE,
-            &ready_prefix,
-            MAX_STORAGE_SCAN_LIMIT,
-        )?;
+        let entries =
+            transaction.scan_prefix(STORAGE_NAMESPACE, &ready_prefix, MAX_STORAGE_SCAN_LIMIT)?;
 
         let mut claimed = None;
 
@@ -315,8 +306,7 @@ impl<'a> OperationQueue<'a> {
             }
 
             let mut record = load_required(&mut *transaction, scope, id)?;
-            if record.status != OperationStatus::Queued
-                || record.available_at_ms != available_at_ms
+            if record.status != OperationStatus::Queued || record.available_at_ms != available_at_ms
             {
                 // Remove an obsolete index entry without changing the record.
                 transaction.delete(STORAGE_NAMESPACE, &entry.key)?;
@@ -372,10 +362,7 @@ impl<'a> OperationQueue<'a> {
         let new_expiry = old_expiry.max(requested_expiry);
 
         if new_expiry != old_expiry {
-            transaction.delete(
-                STORAGE_NAMESPACE,
-                &lease_storage_key(scope, old_expiry, id),
-            )?;
+            transaction.delete(STORAGE_NAMESPACE, &lease_storage_key(scope, old_expiry, id))?;
             record.lease = Some(StoredLease {
                 worker_id: worker_id.to_owned(),
                 token_digest,
@@ -487,12 +474,7 @@ impl<'a> OperationQueue<'a> {
     ///
     /// Running work cannot be force-stopped safely by the journal. A future
     /// supervisor may add cooperative cancellation as a separate capability.
-    pub fn cancel(
-        &self,
-        scope: &str,
-        id: &str,
-        now_ms: u64,
-    ) -> Result<Operation, OperationError> {
+    pub fn cancel(&self, scope: &str, id: &str, now_ms: u64) -> Result<Operation, OperationError> {
         validate_scope_and_id(scope, id)?;
 
         let mut transaction = self.storage.begin()?;
@@ -603,9 +585,7 @@ fn validate_component(
     max_bytes: usize,
     lowercase: bool,
 ) -> Result<(), OperationError> {
-    let valid_char = |byte: u8| {
-        byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')
-    };
+    let valid_char = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-');
 
     if value.is_empty()
         || value.len() > max_bytes
@@ -660,10 +640,7 @@ fn validate_json_size(
 }
 
 fn validate_error(error: &str) -> Result<(), OperationError> {
-    if error.is_empty()
-        || error.len() > MAX_ERROR_BYTES
-        || error.chars().any(char::is_control)
-    {
+    if error.is_empty() || error.len() > MAX_ERROR_BYTES || error.chars().any(char::is_control) {
         return Err(OperationError::InvalidErrorText);
     }
     Ok(())
@@ -735,8 +712,7 @@ fn load_optional(
     scope: &str,
     id: &str,
 ) -> Result<Option<StoredOperation>, OperationError> {
-    let Some(bytes) = transaction.get(STORAGE_NAMESPACE, &operation_storage_key(scope, id))?
-    else {
+    let Some(bytes) = transaction.get(STORAGE_NAMESPACE, &operation_storage_key(scope, id))? else {
         return Ok(None);
     };
 
@@ -781,13 +757,8 @@ fn validate_stored_record(record: &StoredOperation) -> Result<(), OperationError
     }
 
     if let Some(lease) = &record.lease {
-        validate_component(
-            "worker ID",
-            &lease.worker_id,
-            MAX_WORKER_ID_BYTES,
-            false,
-        )
-        .map_err(|_| OperationError::CorruptRecord)?;
+        validate_component("worker ID", &lease.worker_id, MAX_WORKER_ID_BYTES, false)
+            .map_err(|_| OperationError::CorruptRecord)?;
     }
 
     validate_json_size(
@@ -798,12 +769,8 @@ fn validate_stored_record(record: &StoredOperation) -> Result<(), OperationError
     .map_err(|_| OperationError::CorruptRecord)?;
 
     if let Some(result) = &record.result {
-        validate_json_size(
-            result,
-            MAX_RESULT_BYTES,
-            OperationError::CorruptRecord,
-        )
-        .map_err(|_| OperationError::CorruptRecord)?;
+        validate_json_size(result, MAX_RESULT_BYTES, OperationError::CorruptRecord)
+            .map_err(|_| OperationError::CorruptRecord)?;
     }
 
     if let Some(error) = &record.last_error {
@@ -825,8 +792,7 @@ fn verify_lease<'a>(
 
     let lease = record.lease.as_ref().ok_or(OperationError::NotLeased)?;
     let worker_matches = lease.worker_id == worker_id;
-    let token_matches =
-        bool::from(lease.token_digest.as_slice().ct_eq(token_digest.as_slice()));
+    let token_matches = bool::from(lease.token_digest.as_slice().ct_eq(token_digest.as_slice()));
 
     if !worker_matches || !token_matches {
         return Err(OperationError::LeaseMismatch);
@@ -844,11 +810,8 @@ fn recover_expired_leases(
     now_ms: u64,
 ) -> Result<(), OperationError> {
     let lease_prefix = scoped_index_prefix(LEASE_PREFIX, scope);
-    let entries = transaction.scan_prefix(
-        STORAGE_NAMESPACE,
-        &lease_prefix,
-        MAX_STORAGE_SCAN_LIMIT,
-    )?;
+    let entries =
+        transaction.scan_prefix(STORAGE_NAMESPACE, &lease_prefix, MAX_STORAGE_SCAN_LIMIT)?;
 
     for entry in entries {
         let (expires_at_ms, id) = parse_index_key(&entry.key, &lease_prefix)?;
@@ -927,23 +890,14 @@ mod tests {
     }
 
     impl StorageTransaction for MemoryTransaction<'_> {
-        fn get(
-            &mut self,
-            namespace: &str,
-            key: &[u8],
-        ) -> Result<Option<Vec<u8>>, StorageError> {
+        fn get(&mut self, namespace: &str, key: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {
             Ok(self
                 .working
                 .get(&(namespace.to_owned(), key.to_vec()))
                 .cloned())
         }
 
-        fn put(
-            &mut self,
-            namespace: &str,
-            key: &[u8],
-            value: &[u8],
-        ) -> Result<(), StorageError> {
+        fn put(&mut self, namespace: &str, key: &[u8], value: &[u8]) -> Result<(), StorageError> {
             if key.len() > otya_engine_core::MAX_STORAGE_KEY_BYTES {
                 return Err(StorageError::KeyTooLarge);
             }
@@ -955,11 +909,7 @@ mod tests {
             Ok(())
         }
 
-        fn delete(
-            &mut self,
-            namespace: &str,
-            key: &[u8],
-        ) -> Result<bool, StorageError> {
+        fn delete(&mut self, namespace: &str, key: &[u8]) -> Result<bool, StorageError> {
             Ok(self
                 .working
                 .remove(&(namespace.to_owned(), key.to_vec()))
