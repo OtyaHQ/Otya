@@ -1159,6 +1159,35 @@ fn package_ledger_list(instance: Option<&str>, initialize: bool, json: bool) -> 
 }
 
 #[cfg(target_os = "linux")]
+struct PackageStageGuard {
+    path: PathBuf,
+    published: bool,
+}
+
+#[cfg(target_os = "linux")]
+impl PackageStageGuard {
+    fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            published: false,
+        }
+    }
+
+    fn mark_published(&mut self) {
+        self.published = true;
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for PackageStageGuard {
+    fn drop(&mut self) {
+        if !self.published {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
 fn package_install(
     package_path: &Path,
     instance: Option<&str>,
@@ -1201,6 +1230,7 @@ fn package_install(
     let stage_name = format!(".staging-{}", random_hex(16)?);
     let stage_dir = otya_engine_core::create_private_subdirectory(&module_root, &stage_name)
         .map_err(|error| format!("cannot create private module staging directory: {error}"))?;
+    let mut stage_guard = PackageStageGuard::new(stage_dir.clone());
     otya_engine_core::create_private_file(
         &stage_dir,
         "manifest.toml",
@@ -1234,6 +1264,32 @@ fn package_install(
         .map_err(|error| format!("cannot seal verified module executable: {error}"))?;
     drop(staged_executable);
 
+    if ledger.installed_release(&verified.manifest().module_id)
+        == Some(verified.manifest().release_sequence)
+    {
+        if json {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "verified": true,
+                    "installed": true,
+                    "already_installed": true,
+                    "launchable": false,
+                    "module_id": verified.manifest().module_id,
+                    "release_sequence": verified.manifest().release_sequence
+                }))
+                .map_err(|error| error.to_string())?
+            );
+        } else {
+            println!(
+                "Module {} release {} is already installed; no files were changed.",
+                verified.manifest().module_id,
+                verified.manifest().release_sequence
+            );
+        }
+        return Ok(());
+    }
+
     let manifest_digest = encode_hex(verified.manifest_sha256());
     let executable_digest = encode_hex(&verified.manifest().executable_sha256);
     let version_name = format!(
@@ -1252,6 +1308,7 @@ fn package_install(
             stage_dir.display()
         )
     })?;
+    stage_guard.mark_published();
 
     ledger
         .record_verified(&verified)
