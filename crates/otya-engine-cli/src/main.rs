@@ -1058,12 +1058,8 @@ fn save_install_ledger(directory: &Path, ledger: &InstallLedger) -> Result<PathB
     let contents = format!(
         "# Otya installed module release ledger. Owner-controlled; mode 0600.\n{serialized}"
     );
-    otya_engine_core::replace_private_file(
-        directory,
-        INSTALL_LEDGER_FILE_NAME,
-        contents.as_bytes(),
-    )
-    .map_err(|error| format!("could not atomically save install ledger: {error}"))
+    otya_engine_core::replace_private_file(directory, INSTALL_LEDGER_FILE_NAME, contents.as_bytes())
+        .map_err(|error| format!("could not atomically save install ledger: {error}"))
 }
 
 #[cfg(target_os = "linux")]
@@ -1095,7 +1091,10 @@ fn package_ledger_list(instance: Option<&str>, json: bool) -> Result<(), String>
             "Otya installed module ledger (instance: {})",
             paths.instance.as_deref().unwrap_or("default")
         );
-        println!("ledger: {}", paths.config_dir.join(INSTALL_LEDGER_FILE_NAME).display());
+        println!(
+            "ledger: {}",
+            paths.config_dir.join(INSTALL_LEDGER_FILE_NAME).display()
+        );
         if installed.is_empty() {
             println!("No installed third-party modules are recorded.");
         } else {
