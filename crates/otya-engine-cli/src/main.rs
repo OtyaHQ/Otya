@@ -1231,12 +1231,8 @@ fn package_install(
     let stage_dir = otya_engine_core::create_private_subdirectory(&module_root, &stage_name)
         .map_err(|error| format!("cannot create private module staging directory: {error}"))?;
     let mut stage_guard = PackageStageGuard::new(stage_dir.clone());
-    otya_engine_core::create_private_file(
-        &stage_dir,
-        "manifest.toml",
-        signed_manifest.as_bytes(),
-    )
-    .map_err(|error| format!("cannot store signed module manifest in staging: {error}"))?;
+    otya_engine_core::create_private_file(&stage_dir, "manifest.toml", signed_manifest.as_bytes())
+        .map_err(|error| format!("cannot store signed module manifest in staging: {error}"))?;
 
     let executable_path = stage_dir.join("module.bin");
     let mut staged_executable =
