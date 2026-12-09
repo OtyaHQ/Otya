@@ -34,9 +34,23 @@ Handlers implement `OperationHandler` and return a JSON value or a typed failure
 
 The journal writes a per-kind ready index alongside the ordinary time-ordered ready index. Enqueue, claim, retry, cancellation and expired-lease recovery update these indexes in the same storage transaction. This keeps a restricted worker from repeatedly claiming and discarding unrelated work.
 
-The first API is synchronous and intended for bounded handler calls. A handler that runs longer than its lease can lose the lease; completion after expiry is rejected. Long-running handlers, heartbeat renewal during handler execution, cooperative cancellation, graceful process shutdown, parallel worker pools and a managed service loop are follow-on work. The current queue and supervisor changes remain experimental; before a stable release that supports persisted operation data, any upgrade path for stores created by earlier experimental builds must backfill the new per-kind ready index.
+The handler API remains synchronous and does not require Tokio or another async runtime. For long-running loops, handlers receive a `HandlerControl` and must call `checkpoint()` regularly. A checkpoint renews the lease when its heartbeat window is due (approximately every third of the configured lease duration) and reports whether shutdown was requested. Handlers may also call `heartbeat()` explicitly. A handler that does not checkpoint can still lose its lease; completion after expiry is rejected.
+
+`WorkerRunner` provides a bounded batch using standard-library scoped threads. Its configured concurrency is limited to 1-64 (default 1); each supplied `WorkerLease` represents one invocation and must contain a unique worker ID and fresh lease token. A batch processes at most one operation per slot. The host owns the outer scheduling loop and must generate new lease tokens for each batch. This avoids a mandatory async runtime and gives operators an explicit concurrency ceiling.
+
+The host obtains a cloneable `ShutdownHandle`. Requesting shutdown prevents later batches and newly-started slots from claiming work. In-flight handlers see the request at their next checkpoint and should finish safely or return a retryable failure so the journal re-queues the operation. The runner never forcibly terminates a handler thread: handlers that block without checkpoints can delay graceful shutdown. This is intentional because forcibly killing arbitrary application code is unsafe.
+
+These facilities are still experimental. Before a stable release that supports persisted operation data, any upgrade path for stores created by earlier experimental builds must backfill the per-kind ready index.
 
 A process can stop after an external system accepts an action but before the operation journal records success. This supervisor therefore does not promise exactly-once external side effects. Handlers must use downstream idempotency and reconciliation where supported.
+
+## Worker batches and shutdown
+
+The host creates a runner with `WorkerRunnerConfig::new(max_concurrency)`, obtains a `ShutdownHandle`, and calls `run_batch` with up to that many `WorkerLease` entries. The runner launches at most the configured number of scoped OS threads and returns one `WorkerResult` per started slot. Duplicate worker IDs and duplicate lease tokens are rejected.
+
+A batch is deliberately finite: each slot claims at most one operation. A host may call another batch while shutdown has not been requested, but it must provide fresh lease tokens for the next invocations. There is no internal infinite loop, scheduler, network listener or required async runtime.
+
+Call `ShutdownHandle::request_shutdown()` from the host's signal/termination path. Existing handlers should observe `HandlerControl::checkpoint()`, complete cleanup and return a retryable failure when work should be resumed by another worker. The runner joins its in-flight threads before returning; it does not kill them.
 
 ## Not included
 
