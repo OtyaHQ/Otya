@@ -31,6 +31,12 @@ use otya_engine_supervisor::{
 };
 
 #[cfg(target_os = "linux")]
+use otya_engine_modules::{
+    ModuleError, ModuleHandlerRegistrar, ModuleManifest, ModuleOperation, ModuleRegistry,
+    OperationModule, OperatorModuleApproval, MODULE_API_VERSION,
+};
+
+#[cfg(target_os = "linux")]
 use std::{
     fs::File,
     io::Read,
@@ -576,9 +582,25 @@ fn storage_action(file: &Path, initialize: bool, json: bool) -> Result<(), Strin
 }
 
 #[cfg(target_os = "linux")]
-const LOCAL_SELF_CHECK_SCOPE: &str = "engine.local";
+const HEALTH_MODULE_ID: &str = "org.otya.engine.health";
 #[cfg(target_os = "linux")]
-const LOCAL_SELF_CHECK_KIND: &str = "engine.health_check";
+const LOCAL_SELF_CHECK_SCOPE: &str = "module.org.otya.engine.health";
+#[cfg(target_os = "linux")]
+const LOCAL_SELF_CHECK_KIND: &str = "org.otya.engine.health.check";
+
+#[cfg(target_os = "linux")]
+static HEALTH_MODULE_OPERATIONS: [ModuleOperation; 1] = [
+    ModuleOperation::new(LOCAL_SELF_CHECK_KIND, &[]),
+];
+
+#[cfg(target_os = "linux")]
+static HEALTH_MODULE_MANIFEST: ModuleManifest = ModuleManifest {
+    id: HEALTH_MODULE_ID,
+    name: "Otya Local Health",
+    version: env!("CARGO_PKG_VERSION"),
+    module_api_version: MODULE_API_VERSION,
+    operations: &HEALTH_MODULE_OPERATIONS,
+};
 
 #[cfg(target_os = "linux")]
 struct SystemClock;
@@ -625,6 +647,57 @@ impl OperationHandler for StorageHealthHandler {
             "check": "sqlite_storage"
         }))
     }
+}
+
+
+#[cfg(target_os = "linux")]
+struct StorageHealthModule {
+    store: Arc<SqliteStore>,
+}
+
+#[cfg(target_os = "linux")]
+impl OperationModule for StorageHealthModule {
+    fn manifest(&self) -> &'static ModuleManifest {
+        &HEALTH_MODULE_MANIFEST
+    }
+
+    fn register_handlers(
+        &self,
+        registrar: &mut ModuleHandlerRegistrar<'_>,
+    ) -> Result<(), ModuleError> {
+        registrar.register(
+            LOCAL_SELF_CHECK_KIND,
+            StorageHealthHandler {
+                store: Arc::clone(&self.store),
+            },
+        )
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn register_local_health_module(
+    supervisor: &mut OperationSupervisor<'_>,
+    store: Arc<SqliteStore>,
+) -> Result<ExecutionGrant, String> {
+    // This approval is compiled into the trusted host. Module metadata cannot
+    // construct or expand the operator's approval decision.
+    let approval = OperatorModuleApproval::new(
+        HEALTH_MODULE_ID,
+        true,
+        std::iter::empty::<String>(),
+    )
+    .map_err(|error| error.to_string())?;
+    let mut registry = ModuleRegistry::new();
+    registry
+        .register_module(StorageHealthModule { store }, approval)
+        .map_err(|error| error.to_string())?;
+    let grant = registry
+        .execution_grant_for(HEALTH_MODULE_ID)
+        .map_err(|error| error.to_string())?;
+    registry
+        .attach_handlers(supervisor)
+        .map_err(|error| error.to_string())?;
+    Ok(grant)
 }
 
 #[cfg(target_os = "linux")]
@@ -722,24 +795,7 @@ fn worker_self_check(
     }
 
     let mut supervisor = OperationSupervisor::new(store.as_ref());
-    supervisor
-        .register(
-            LOCAL_SELF_CHECK_KIND,
-            std::iter::empty::<String>(),
-            StorageHealthHandler {
-                store: Arc::clone(&store),
-            },
-        )
-        .map_err(|error| format!("could not register local health handler: {error}"))?;
-
-    // This built-in CLI host grant is deliberately fixed to one read-only
-    // operation kind and one local scope. It cannot grant application modules.
-    let grant = ExecutionGrant::new(
-        LOCAL_SELF_CHECK_SCOPE,
-        [LOCAL_SELF_CHECK_KIND],
-        std::iter::empty::<String>(),
-    )
-    .map_err(|error| error.to_string())?;
+    let grant = register_local_health_module(&mut supervisor, Arc::clone(&store))?;
     let runner = WorkerRunner::new(WorkerRunnerConfig::new(1).map_err(|error| error.to_string())?);
     let worker_id = format!("otya-cli-{}-0", std::process::id());
     // The queue hashes this fresh 32-byte OS-generated token before persistence.
@@ -1232,21 +1288,7 @@ fn worker_run(
     let store = open_worker_store(&config)?;
     let clock = SystemClock;
     let mut supervisor = OperationSupervisor::new(store.as_ref());
-    supervisor
-        .register(
-            LOCAL_SELF_CHECK_KIND,
-            std::iter::empty::<String>(),
-            StorageHealthHandler {
-                store: Arc::clone(&store),
-            },
-        )
-        .map_err(|error| format!("could not register local worker handler: {error}"))?;
-    let grant = ExecutionGrant::new(
-        LOCAL_SELF_CHECK_SCOPE,
-        [LOCAL_SELF_CHECK_KIND],
-        std::iter::empty::<String>(),
-    )
-    .map_err(|error| error.to_string())?;
+    let grant = register_local_health_module(&mut supervisor, Arc::clone(&store))?;
     let runner = WorkerRunner::new(
         WorkerRunnerConfig::new(max_concurrency).map_err(|error| error.to_string())?,
     );
