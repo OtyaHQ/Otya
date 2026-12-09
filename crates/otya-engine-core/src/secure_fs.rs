@@ -1001,4 +1001,79 @@ mod tests {
         let result = ensure_private_directory("data", Path::new("relative/otya-engine"));
         assert!(matches!(result, Err(SecureFsError::PathNotAbsolute(_))));
     }
+
+    #[test]
+    fn stages_payload_non_executable_then_seals_and_publishes_private_version() {
+        if geteuid().is_root() {
+            return;
+        }
+
+        let root = temporary_root("module-publication");
+        let modules = root.join("modules");
+        prepare_private_directory(&modules).expect("module root should be private");
+        let module = create_private_subdirectory(&modules, "org.otya.example")
+            .expect("module directory should be created");
+        let staging = create_private_subdirectory(&module, ".staging-test")
+            .expect("staging directory should be created");
+        let executable_path = staging.join("module.bin");
+        let mut executable = create_private_executable_file(&staging, "module.bin")
+            .expect("staging executable file should be created");
+        executable.write_all(b"verified module bytes").expect("write staged bytes");
+        assert_eq!(
+            fs::metadata(&executable_path)
+                .expect("staging metadata")
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600,
+            "staged content must not be executable before verification"
+        );
+        seal_private_executable_file(&executable, &executable_path)
+            .expect("verified executable should be sealed");
+        assert_eq!(
+            fs::metadata(&executable_path)
+                .expect("sealed metadata")
+                .permissions()
+                .mode()
+                & 0o777,
+            0o500
+        );
+        drop(executable);
+        create_private_file(&staging, "manifest.toml", b"signed manifest")
+            .expect("signed manifest should be stored privately");
+
+        let final_dir = publish_private_subdirectory(&module, ".staging-test", "release-1-abcd")
+            .expect("staging directory should be atomically published");
+        assert!(final_dir.join("module.bin").is_file());
+        assert!(final_dir.join("manifest.toml").is_file());
+
+        let second_stage = create_private_subdirectory(&module, ".staging-second")
+            .expect("second stage should be created");
+        assert!(matches!(
+            publish_private_subdirectory(&module, ".staging-second", "release-1-abcd"),
+            Err(SecureFsError::EntryAlreadyExists(_))
+        ));
+        fs::remove_dir_all(second_stage).expect("remove second stage");
+        fs::remove_dir_all(root).expect("remove test tree");
+    }
+
+    #[test]
+    fn refuses_symlinked_staging_executable() {
+        if geteuid().is_root() {
+            return;
+        }
+
+        let root = temporary_root("module-symlink");
+        let modules = root.join("modules");
+        prepare_private_directory(&modules).expect("module root should be private");
+        let staging = create_private_subdirectory(&modules, ".staging-link")
+            .expect("staging directory should be created");
+        let outside = root.join("outside.bin");
+        fs::write(&outside, b"outside").expect("outside target should be created");
+        symlink(&outside, staging.join("module.bin")).expect("symlink should be created");
+        assert!(create_private_executable_file(&staging, "module.bin").is_err());
+        assert_eq!(fs::read(&outside).expect("outside target must remain"), b"outside");
+        fs::remove_dir_all(root).expect("remove test tree");
+    }
+
 }
