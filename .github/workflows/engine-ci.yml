@@ -120,6 +120,23 @@ jobs:
             exit 1
           fi
           grep -Fq "publisher key is not trusted" "$VERIFY_LOG"
+          VERIFY_CONTAINER="${RUNNER_TEMP}/otya-untrusted-module.otpkg"
+          INSTALL_LOG="${RUNNER_TEMP}/otya-package-install.log"
+          python3 - "$VERIFY_MANIFEST" "$VERIFY_EXECUTABLE" "$VERIFY_CONTAINER" <<'PY'
+          import sys
+          from pathlib import Path
+          manifest = Path(sys.argv[1]).read_bytes()
+          executable = Path(sys.argv[2]).read_bytes()
+          container = b"OTYAPKG1" + len(manifest).to_bytes(4, "big") + len(executable).to_bytes(8, "big") + manifest + executable
+          Path(sys.argv[3]).write_bytes(container)
+          PY
+          if cargo run -p otya-engine-cli -- packages install --file "$VERIFY_CONTAINER" --instance ci-worker >"$INSTALL_LOG" 2>&1; then
+            echo "package installer unexpectedly accepted an unknown publisher" >&2
+            cat "$INSTALL_LOG"
+            exit 1
+          fi
+          grep -Fq "publisher key is not trusted" "$INSTALL_LOG"
+          cargo run -p otya-engine-cli -- packages ledger --instance ci-worker --json | grep -Fq '"installed": []'
           cargo run -p otya-engine-cli -- publishers list --instance ci-worker --json
           PUBLISHER_OUTPUT="$(cargo run -p otya-engine-cli -- publishers trust --public-key "$PUBLISHER_KEY" --instance ci-worker)"
           printf '%s\n' "$PUBLISHER_OUTPUT"
