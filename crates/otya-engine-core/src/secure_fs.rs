@@ -288,7 +288,13 @@ pub fn publish_private_subdirectory(
     ) {
         Ok(_) => return Err(SecureFsError::EntryAlreadyExists(final_path)),
         Err(error) if error == Errno::NOENT => {}
-        Err(error) => return Err(io_error("inspect final version directory", &final_path, error)),
+        Err(error) => {
+            return Err(io_error(
+                "inspect final version directory",
+                &final_path,
+                error,
+            ));
+        }
     }
 
     renameat(&parent_fd, staging_name, &parent_fd, final_name)
