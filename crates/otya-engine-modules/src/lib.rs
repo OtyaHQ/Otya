@@ -187,8 +187,8 @@ impl ModuleRegistry {
             for operation in existing.manifest.operations {
                 if kinds.contains(operation.kind) {
                     return Err(ModuleError::DuplicateOperationKind(
-                    operation.kind.to_owned(),
-                ));
+                        operation.kind.to_owned(),
+                    ));
                 }
             }
         }
