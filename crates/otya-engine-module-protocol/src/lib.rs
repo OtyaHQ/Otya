@@ -9,7 +9,8 @@
 use std::io::{self, Read, Write};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use sha2::{Digest, Sha256};
+use hmac::{Hmac, Mac};
+use sha2::Sha256;
 use subtle::ConstantTimeEq;
 
 pub const MODULE_PROTOCOL_VERSION: u32 = 1;
@@ -516,26 +517,10 @@ fn authentication_proof(challenge: &AuthChallenge, secret: &[u8; 32]) -> [u8; 32
 }
 
 fn hmac_sha256(key: &[u8; 32], message: &[u8]) -> [u8; 32] {
-    let mut inner_pad = [0x36_u8; 64];
-    let mut outer_pad = [0x5c_u8; 64];
-    for index in 0..key.len() {
-        inner_pad[index] ^= key[index];
-        outer_pad[index] ^= key[index];
-    }
-
-    let mut inner = Sha256::new();
-    inner.update(inner_pad);
-    inner.update(message);
-    let inner_digest = inner.finalize();
-
-    let mut outer = Sha256::new();
-    outer.update(outer_pad);
-    outer.update(inner_digest);
-    let digest = outer.finalize();
-
-    inner_pad.fill(0);
-    outer_pad.fill(0);
-
+    let mut mac = Hmac::<Sha256>::new_from_slice(key)
+        .expect("HMAC accepts keys of any length");
+    mac.update(message);
+    let digest = mac.finalize().into_bytes();
     let mut result = [0_u8; 32];
     result.copy_from_slice(&digest);
     result
