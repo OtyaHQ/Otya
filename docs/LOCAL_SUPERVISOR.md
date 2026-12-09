@@ -21,7 +21,7 @@ A denied kind, missing handler or missing capability is not claimed. The operati
 `ExecutionGrant` is a trusted-host object, not an HTTP request schema. The host must authenticate the operator or service principal and authorize the project before constructing the grant. Never build it from client-provided JSON, headers or query parameters.
 
 The caller must provide:
-- A trustworthy Unix-epoch millisecond clock.
+- A trustworthy Unix-epoch millisecond clock through `SupervisorClock`. The supervisor samples it before claiming and samples it again after the handler returns, so completion and retry timestamps are not based on a stale poll-start time.
 - A cryptographically secure random lease token (at least 32 URL-safe ASCII characters), unique to this claim.
 - A worker identity derived from the authenticated host process.
 - A scope grant that allows only the operation kinds and capabilities approved for that project.
