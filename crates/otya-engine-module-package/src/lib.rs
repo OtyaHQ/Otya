@@ -217,7 +217,9 @@ impl ModulePackageManifest {
             ));
         }
         if self.operations.is_empty() || self.operations.len() > MAX_MODULE_OPERATIONS {
-            return Err(PackageError::InvalidManifest("module must declare 1-64 operations"));
+            return Err(PackageError::InvalidManifest(
+                "module must declare 1-64 operations",
+            ));
         }
 
         let operation_prefix = format!("{}.", self.module_id);
@@ -242,8 +244,8 @@ impl ModulePackageManifest {
             for capability in &operation.required_capabilities {
                 if !valid_identifier(capability, MAX_CAPABILITY_BYTES) {
                     return Err(PackageError::InvalidManifest(
-                "invalid capability identifier",
-            ));
+                        "invalid capability identifier",
+                    ));
                 }
                 if !capabilities.insert(capability) {
                     return Err(PackageError::InvalidManifest("duplicate capability"));
@@ -817,7 +819,9 @@ mod tests {
                 &empty_trust,
                 &InstallLedger::new()
             ),
-            Err(PackageError::InvalidManifest("executable must not be empty"))
+            Err(PackageError::InvalidManifest(
+                "executable must not be empty"
+            ))
         ));
 
         let valid_manifest = manifest(b"not empty", 1);
