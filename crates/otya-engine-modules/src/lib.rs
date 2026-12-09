@@ -24,7 +24,10 @@ pub struct ModuleOperation {
 
 impl ModuleOperation {
     pub const fn new(kind: &'static str, required_capabilities: &'static [&'static str]) -> Self {
-        Self { kind, required_capabilities }
+        Self {
+            kind,
+            required_capabilities,
+        }
     }
 }
 
@@ -69,11 +72,19 @@ impl OperatorModuleApproval {
             }
             granted.insert(capability);
         }
-        Ok(Self { module_id, enabled, granted_capabilities: granted })
+        Ok(Self {
+            module_id,
+            enabled,
+            granted_capabilities: granted,
+        })
     }
 
-    pub fn module_id(&self) -> &str { &self.module_id }
-    pub fn enabled(&self) -> bool { self.enabled }
+    pub fn module_id(&self) -> &str {
+        &self.module_id
+    }
+    pub fn enabled(&self) -> bool {
+        self.enabled
+    }
     pub fn granted_capabilities(&self) -> impl Iterator<Item = &str> {
         self.granted_capabilities.iter().map(String::as_str)
     }
@@ -95,11 +106,7 @@ pub struct ModuleHandlerRegistrar<'a> {
 }
 
 impl ModuleHandlerRegistrar<'_> {
-    pub fn register<H>(
-        &mut self,
-        kind: impl Into<String>,
-        handler: H,
-    ) -> Result<(), ModuleError>
+    pub fn register<H>(&mut self, kind: impl Into<String>, handler: H) -> Result<(), ModuleError>
     where
         H: OperationHandler + 'static,
     {
@@ -127,7 +134,9 @@ pub struct ModuleRegistry {
 }
 
 impl ModuleRegistry {
-    pub fn new() -> Self { Self::default() }
+    pub fn new() -> Self {
+        Self::default()
+    }
 
     /// Register a statically linked module under independent operator policy.
     /// Disabled modules are inventoried but their handler callback is not run.
@@ -158,9 +167,16 @@ impl ModuleRegistry {
         let mut kinds = BTreeSet::new();
         for operation in manifest.operations {
             if !kinds.insert(operation.kind) {
-                return Err(ModuleError::DuplicateOperationKind(operation.kind.to_owned()));
+                return Err(ModuleError::DuplicateOperationKind(
+                    operation.kind.to_owned(),
+                ));
             }
-            requested.extend(operation.required_capabilities.iter().map(|cap| (*cap).to_owned()));
+            requested.extend(
+                operation
+                    .required_capabilities
+                    .iter()
+                    .map(|cap| (*cap).to_owned()),
+            );
         }
         for capability in &approval.granted_capabilities {
             if !requested.contains(capability) {
@@ -170,20 +186,29 @@ impl ModuleRegistry {
         for existing in self.modules.values() {
             for operation in existing.manifest.operations {
                 if kinds.contains(operation.kind) {
-                    return Err(ModuleError::DuplicateOperationKind(operation.kind.to_owned()));
+                    return Err(ModuleError::DuplicateOperationKind(
+                    operation.kind.to_owned(),
+                ));
                 }
             }
         }
 
         let mut handlers = BTreeMap::new();
         if approval.enabled {
-            let declarations = manifest.operations.iter().map(|operation| {
-                (
-                    operation.kind.to_owned(),
-                    operation.required_capabilities.iter()
-                        .map(|cap| (*cap).to_owned()).collect::<Vec<_>>(),
-                )
-            }).collect::<BTreeMap<_, _>>();
+            let declarations = manifest
+                .operations
+                .iter()
+                .map(|operation| {
+                    (
+                        operation.kind.to_owned(),
+                        operation
+                            .required_capabilities
+                            .iter()
+                            .map(|cap| (*cap).to_owned())
+                            .collect::<Vec<_>>(),
+                    )
+                })
+                .collect::<BTreeMap<_, _>>();
             let mut registrar = ModuleHandlerRegistrar {
                 declarations: &declarations,
                 handlers: &mut handlers,
@@ -191,33 +216,52 @@ impl ModuleRegistry {
             module.register_handlers(&mut registrar)?;
             for operation in manifest.operations {
                 if !handlers.contains_key(operation.kind) {
-                    return Err(ModuleError::MissingOperationHandler(operation.kind.to_owned()));
+                    return Err(ModuleError::MissingOperationHandler(
+                        operation.kind.to_owned(),
+                    ));
                 }
             }
         }
 
         self.modules.insert(
             manifest.id.to_owned(),
-            RegisteredModule { manifest, approval, handlers },
+            RegisteredModule {
+                manifest,
+                approval,
+                handlers,
+            },
         );
         Ok(())
     }
 
     /// Issue a module-scoped execution grant with only fully approved operations.
     pub fn execution_grant_for(&self, module_id: &str) -> Result<ExecutionGrant, ModuleError> {
-        let module = self.modules.get(module_id)
+        let module = self
+            .modules
+            .get(module_id)
             .ok_or_else(|| ModuleError::UnknownModule(module_id.to_owned()))?;
         let allowed = if module.approval.enabled {
-            module.manifest.operations.iter()
-                .filter(|operation| operation.required_capabilities.iter().all(|capability| {
-                    module.approval.granted_capabilities.contains(*capability)
-                }))
-                .map(|operation| operation.kind.to_owned()).collect::<Vec<_>>()
+            module
+                .manifest
+                .operations
+                .iter()
+                .filter(|operation| {
+                    operation.required_capabilities.iter().all(|capability| {
+                        module.approval.granted_capabilities.contains(*capability)
+                    })
+                })
+                .map(|operation| operation.kind.to_owned())
+                .collect::<Vec<_>>()
         } else {
             Vec::new()
         };
         let capabilities = if module.approval.enabled {
-            module.approval.granted_capabilities.iter().cloned().collect()
+            module
+                .approval
+                .granted_capabilities
+                .iter()
+                .cloned()
+                .collect()
         } else {
             Vec::new()
         };
@@ -235,16 +279,25 @@ impl ModuleRegistry {
     ) -> Result<(), ModuleError> {
         let mut registrations = Vec::new();
         for mut module in self.modules.into_values() {
-            if !module.approval.enabled { continue; }
+            if !module.approval.enabled {
+                continue;
+            }
             for operation in module.manifest.operations {
-                let approved = operation.required_capabilities.iter().all(|capability| {
-                    module.approval.granted_capabilities.contains(*capability)
-                });
-                if !approved { continue; }
-                let handler = module.handlers.remove(operation.kind)
-                    .ok_or_else(|| ModuleError::MissingOperationHandler(operation.kind.to_owned()))?;
-                let capabilities = operation.required_capabilities.iter()
-                    .map(|capability| (*capability).to_owned()).collect();
+                let approved = operation
+                    .required_capabilities
+                    .iter()
+                    .all(|capability| module.approval.granted_capabilities.contains(*capability));
+                if !approved {
+                    continue;
+                }
+                let handler = module.handlers.remove(operation.kind).ok_or_else(|| {
+                    ModuleError::MissingOperationHandler(operation.kind.to_owned())
+                })?;
+                let capabilities = operation
+                    .required_capabilities
+                    .iter()
+                    .map(|capability| (*capability).to_owned())
+                    .collect();
                 registrations.push((operation.kind.to_owned(), capabilities, handler));
             }
         }
@@ -252,31 +305,54 @@ impl ModuleRegistry {
         Ok(())
     }
 
-    pub fn module_count(&self) -> usize { self.modules.len() }
+    pub fn module_count(&self) -> usize {
+        self.modules.len()
+    }
 
     pub fn list(&self) -> Vec<ModuleInfo> {
-        self.modules.values().map(|module| {
-            let requested_capabilities = module.manifest.operations.iter()
-                .flat_map(|operation| operation.required_capabilities.iter())
-                .map(|capability| (*capability).to_owned())
-                .collect::<BTreeSet<_>>().into_iter().collect();
-            let executable_operations = if module.approval.enabled {
-                module.manifest.operations.iter()
-                    .filter(|operation| operation.required_capabilities.iter().all(|capability| {
-                        module.approval.granted_capabilities.contains(*capability)
-                    }))
-                    .map(|operation| operation.kind.to_owned()).collect()
-            } else { Vec::new() };
-            ModuleInfo {
-                id: module.manifest.id.to_owned(),
-                name: module.manifest.name.to_owned(),
-                version: module.manifest.version.to_owned(),
-                enabled: module.approval.enabled,
-                requested_capabilities,
-                granted_capabilities: module.approval.granted_capabilities.iter().cloned().collect(),
-                executable_operations,
-            }
-        }).collect()
+        self.modules
+            .values()
+            .map(|module| {
+                let requested_capabilities = module
+                    .manifest
+                    .operations
+                    .iter()
+                    .flat_map(|operation| operation.required_capabilities.iter())
+                    .map(|capability| (*capability).to_owned())
+                    .collect::<BTreeSet<_>>()
+                    .into_iter()
+                    .collect();
+                let executable_operations = if module.approval.enabled {
+                    module
+                        .manifest
+                        .operations
+                        .iter()
+                        .filter(|operation| {
+                            operation.required_capabilities.iter().all(|capability| {
+                                module.approval.granted_capabilities.contains(*capability)
+                            })
+                        })
+                        .map(|operation| operation.kind.to_owned())
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                ModuleInfo {
+                    id: module.manifest.id.to_owned(),
+                    name: module.manifest.name.to_owned(),
+                    version: module.manifest.version.to_owned(),
+                    enabled: module.approval.enabled,
+                    requested_capabilities,
+                    granted_capabilities: module
+                        .approval
+                        .granted_capabilities
+                        .iter()
+                        .cloned()
+                        .collect(),
+                    executable_operations,
+                }
+            })
+            .collect()
     }
 }
 
@@ -321,20 +397,31 @@ pub enum ModuleError {
 
 fn validate_manifest(manifest: &ModuleManifest) -> Result<(), ModuleError> {
     if !valid_module_id(manifest.id) {
-        return Err(ModuleError::InvalidManifest("id must be a reverse-DNS identifier of at most 120 bytes"));
+        return Err(ModuleError::InvalidManifest(
+            "id must be a reverse-DNS identifier of at most 120 bytes",
+        ));
     }
-    if manifest.name.trim().is_empty() || manifest.name.len() > 128
+    if manifest.name.trim().is_empty()
+        || manifest.name.len() > 128
         || manifest.name.chars().any(char::is_control)
     {
-        return Err(ModuleError::InvalidManifest("name must be 1-128 printable characters"));
+        return Err(ModuleError::InvalidManifest(
+            "name must be 1-128 printable characters",
+        ));
     }
-    if manifest.version.trim().is_empty() || manifest.version.len() > 64
-        || !manifest.version.is_ascii() || manifest.version.chars().any(char::is_whitespace)
+    if manifest.version.trim().is_empty()
+        || manifest.version.len() > 64
+        || !manifest.version.is_ascii()
+        || manifest.version.chars().any(char::is_whitespace)
     {
-        return Err(ModuleError::InvalidManifest("version must be a non-empty ASCII string"));
+        return Err(ModuleError::InvalidManifest(
+            "version must be a non-empty ASCII string",
+        ));
     }
     if manifest.operations.is_empty() || manifest.operations.len() > MAX_MODULE_OPERATIONS {
-        return Err(ModuleError::InvalidManifest("module must declare between 1 and 64 operations"));
+        return Err(ModuleError::InvalidManifest(
+            "module must declare between 1 and 64 operations",
+        ));
     }
     let prefix = format!("{}.", manifest.id);
     for operation in manifest.operations {
@@ -353,7 +440,8 @@ fn validate_manifest(manifest: &ModuleManifest) -> Result<(), ModuleError> {
 }
 
 fn valid_module_id(value: &str) -> bool {
-    value.len() <= MAX_MODULE_ID_BYTES && value.contains('.')
+    value.len() <= MAX_MODULE_ID_BYTES
+        && value.contains('.')
         && value.split('.').all(valid_dns_segment)
 }
 fn valid_operation_kind(value: &str) -> bool {
@@ -365,9 +453,13 @@ fn valid_capability(value: &str) -> bool {
 fn valid_dns_segment(segment: &str) -> bool {
     !segment.is_empty()
         && segment.as_bytes()[0].is_ascii_lowercase()
-        && segment.as_bytes().last().is_some_and(u8::is_ascii_alphanumeric)
-        && segment.bytes().all(|byte| byte.is_ascii_lowercase()
-            || byte.is_ascii_digit() || byte == b'-')
+        && segment
+            .as_bytes()
+            .last()
+            .is_some_and(u8::is_ascii_alphanumeric)
+        && segment
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
 
 #[cfg(test)]
