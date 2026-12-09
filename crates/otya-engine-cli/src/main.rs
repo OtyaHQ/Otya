@@ -334,15 +334,15 @@ fn run(cli: Cli) -> Result<(), String> {
         },
         #[cfg(target_os = "linux")]
         Command::Modules { command } => match command {
-            ModulesCommand::List { instance, json } => {
-                modules_list(instance.as_deref(), json)?
-            }
-            ModulesCommand::Enable { module_id, instance } => {
-                module_set_enabled(&module_id, instance.as_deref(), true)?
-            }
-            ModulesCommand::Disable { module_id, instance } => {
-                module_set_enabled(&module_id, instance.as_deref(), false)?
-            }
+            ModulesCommand::List { instance, json } => modules_list(instance.as_deref(), json)?,
+            ModulesCommand::Enable {
+                module_id,
+                instance,
+            } => module_set_enabled(&module_id, instance.as_deref(), true)?,
+            ModulesCommand::Disable {
+                module_id,
+                instance,
+            } => module_set_enabled(&module_id, instance.as_deref(), false)?,
             ModulesCommand::Grant {
                 module_id,
                 capability,
@@ -924,9 +924,7 @@ fn load_health_module_approval(directory: &Path) -> Result<OperatorModuleApprova
     let operation = HEALTH_MODULE_OPERATIONS
         .iter()
         .find(|operation| operation.kind == LOCAL_SELF_CHECK_KIND)
-        .ok_or_else(|| {
-            "local health module manifest is missing its health operation".to_owned()
-        })?;
+        .ok_or_else(|| "local health module manifest is missing its health operation".to_owned())?;
     if let Some(required) = operation.required_capabilities.iter().find(|capability| {
         !record
             .granted_capabilities
@@ -970,8 +968,7 @@ fn modules_list(instance: Option<&str>, json: bool) -> Result<(), String> {
                     .iter()
                     .any(|grant| grant.as_str() == *capability)
             })
-        })
-    {
+        }) {
         HEALTH_MODULE_OPERATIONS
             .iter()
             .map(|operation| operation.kind.to_owned())
@@ -1042,7 +1039,11 @@ fn modules_list(instance: Option<&str>, json: bool) -> Result<(), String> {
             }
             println!(
                 "  approval: {}",
-                if module.enabled { "enabled" } else { "disabled" }
+                if module.enabled {
+                    "enabled"
+                } else {
+                    "disabled"
+                }
             );
             println!(
                 "  requested capabilities: {}",
@@ -1069,7 +1070,9 @@ fn modules_list(instance: Option<&str>, json: bool) -> Result<(), String> {
                 }
             );
         }
-        println!("Dynamic third-party loading: unavailable; configured-only entries are not executable.");
+        println!(
+            "Dynamic third-party loading: unavailable; configured-only entries are not executable."
+        );
     }
     Ok(())
 }
@@ -1123,9 +1126,8 @@ fn module_set_capability(
     instance: Option<&str>,
     grant: bool,
 ) -> Result<(), String> {
-    let manifest = builtin_module_manifest(module_id).ok_or_else(|| {
-        format!("module {module_id} is not compiled into this Otya Engine build")
-    })?;
+    let manifest = builtin_module_manifest(module_id)
+        .ok_or_else(|| format!("module {module_id} is not compiled into this Otya Engine build"))?;
     let requested = manifest
         .operations
         .iter()
@@ -1407,7 +1409,13 @@ mod module_policy_tests {
     #[test]
     fn module_policy_rejects_capabilities_not_requested_by_manifest() {
         let mut policy = ModulePolicyFile::default();
-        policy.modules.insert(HEALTH_MODULE_ID.to_owned(), ModuleApprovalRecord { enabled: true, granted_capabilities: vec!["payments.transfer".to_owned()] });
+        policy.modules.insert(
+            HEALTH_MODULE_ID.to_owned(),
+            ModuleApprovalRecord {
+                enabled: true,
+                granted_capabilities: vec!["payments.transfer".to_owned()],
+            },
+        );
         let error = save_module_policy(Path::new("/tmp"), &policy)
             .expect_err("unrequested capability must be rejected before writing");
         assert!(error.contains("unrequested capability"));
@@ -1449,8 +1457,8 @@ mod worker_tests {
         );
         fs::write(&config, config_text).expect("test config should be written");
         let instance = format!("worker-test-{suffix}");
-        let paths = discover_engine_paths_for(Some(&instance))
-            .expect("test instance paths should resolve");
+        let paths =
+            discover_engine_paths_for(Some(&instance)).expect("test instance paths should resolve");
         otya_engine_core::prepare_engine_config_directory(&paths)
             .expect("test instance config directory should be private");
         let mut policy = ModulePolicyFile::default();
