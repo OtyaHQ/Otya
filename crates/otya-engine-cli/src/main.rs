@@ -1010,10 +1010,18 @@ fn load_publisher_trust(directory: &Path) -> Result<TrustStore, String> {
         return Err("publisher trust file exceeds the 128 KiB safety limit".to_owned());
     }
 
-    let source = fs::read_to_string(&path)
-        .map_err(|error| format!("cannot read publisher trust file {}: {error}", path.display()))?;
-    let file: PublisherTrustFile = toml::from_str(&source)
-        .map_err(|error| format!("publisher trust file {} is invalid: {error}", path.display()))?;
+    let source = fs::read_to_string(&path).map_err(|error| {
+        format!(
+            "cannot read publisher trust file {}: {error}",
+            path.display()
+        )
+    })?;
+    let file: PublisherTrustFile = toml::from_str(&source).map_err(|error| {
+        format!(
+            "publisher trust file {} is invalid: {error}",
+            path.display()
+        )
+    })?;
     if file.schema_version != PUBLISHER_TRUST_SCHEMA_VERSION {
         return Err(format!(
             "publisher trust schema {} is unsupported; this engine supports schema {}",
@@ -1050,9 +1058,8 @@ fn save_publisher_trust(directory: &Path, trust: &TrustStore) -> Result<PathBuf,
     };
     let serialized = toml::to_string_pretty(&file)
         .map_err(|error| format!("could not serialize publisher trust file: {error}"))?;
-    let contents = format!(
-        "# Otya Engine trusted publisher keys. Owner-controlled; mode 0600.\n{serialized}"
-    );
+    let contents =
+        format!("# Otya Engine trusted publisher keys. Owner-controlled; mode 0600.\n{serialized}");
     otya_engine_core::replace_private_file(
         directory,
         PUBLISHER_TRUST_FILE_NAME,
@@ -1064,7 +1071,9 @@ fn save_publisher_trust(directory: &Path, trust: &TrustStore) -> Result<PathBuf,
 #[cfg(target_os = "linux")]
 fn parse_public_key_hex(value: &str) -> Result<[u8; 32], String> {
     if value.len() != 64 || !value.is_ascii() {
-        return Err("Ed25519 public key must be exactly 64 ASCII hexadecimal characters".to_owned());
+        return Err(
+            "Ed25519 public key must be exactly 64 ASCII hexadecimal characters".to_owned(),
+        );
     }
 
     let mut public_key = [0_u8; 32];
@@ -1138,7 +1147,11 @@ fn publishers_list(instance: Option<&str>, json: bool) -> Result<(), String> {
                 println!(
                     "- {} [{}]",
                     publisher.key_id,
-                    if publisher.revoked { "revoked" } else { "trusted" }
+                    if publisher.revoked {
+                        "revoked"
+                    } else {
+                        "trusted"
+                    }
                 );
                 println!("  public key: {}", publisher.public_key);
             }
@@ -2352,9 +2365,7 @@ mod publisher_trust_tests {
         assert_eq!(loaded.records().next().expect("key").key_id, key_id);
 
         let mut revoked = loaded;
-        revoked
-            .revoke_publisher(&key_id)
-            .expect("revoke publisher");
+        revoked.revoke_publisher(&key_id).expect("revoke publisher");
         save_publisher_trust(&directory, &revoked).expect("save revoked key");
 
         let reloaded = load_publisher_trust(&directory).expect("reload revoked trust");
