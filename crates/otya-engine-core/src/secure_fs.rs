@@ -1027,7 +1027,9 @@ mod tests {
         let executable_path = staging.join("module.bin");
         let mut executable = create_private_executable_file(&staging, "module.bin")
             .expect("staging executable file should be created");
-        executable.write_all(b"verified module bytes").expect("write staged bytes");
+        executable
+            .write_all(b"verified module bytes")
+            .expect("write staged bytes");
         assert_eq!(
             fs::metadata(&executable_path)
                 .expect("staging metadata")
