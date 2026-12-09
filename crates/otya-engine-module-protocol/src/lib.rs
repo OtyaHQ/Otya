@@ -267,9 +267,17 @@ impl Drop for ModuleProtocolSession {
 /// module ID, manifest hash or protocol version differs from its own build.
 pub fn create_authentication_response(
     challenge: &AuthChallenge,
+    expected_module_id: &str,
+    expected_manifest_sha256: &[u8; 32],
     launch_secret: &[u8; 32],
 ) -> Result<ModuleMessage, ProtocolError> {
     validate_challenge(challenge)?;
+    if challenge.module_id != expected_module_id {
+        return Err(ProtocolError::InvalidField("module_id"));
+    }
+    if !bool::from(challenge.manifest_sha256.ct_eq(expected_manifest_sha256)) {
+        return Err(ProtocolError::InvalidField("manifest_sha256"));
+    }
     Ok(ModuleMessage::Authenticated {
         protocol_version: MODULE_PROTOCOL_VERSION,
         proof: authentication_proof(challenge, launch_secret),
@@ -534,7 +542,7 @@ mod tests {
             _ => unreachable!("authentication message expected"),
         };
         let response =
-            create_authentication_response(&challenge, &[0x99; 32]).expect("child response");
+            create_authentication_response(&challenge, MODULE_ID, &[0x42; 32], &[0x99; 32]).expect("child response");
         assert_eq!(
             session.accept_module_message(response).expect("proof accepted"),
             ModuleEvent::Authenticated
@@ -548,8 +556,26 @@ mod tests {
             HostMessage::Authenticate { challenge } => challenge,
             _ => unreachable!("authentication message expected"),
         };
+        assert!(matches!(
+            create_authentication_response(
+                &challenge,
+                "org.otya.tests.intruder",
+                &[0x42; 32],
+                &[0x99; 32]
+            ),
+            Err(ProtocolError::InvalidField("module_id"))
+        ));
+        assert!(matches!(
+            create_authentication_response(
+                &challenge,
+                MODULE_ID,
+                &[0x44; 32],
+                &[0x99; 32]
+            ),
+            Err(ProtocolError::InvalidField("manifest_sha256"))
+        ));
         let proof =
-            create_authentication_response(&challenge, &[0x99; 32]).expect("proof should be created");
+            create_authentication_response(&challenge, MODULE_ID, &[0x42; 32], &[0x99; 32]).expect("proof should be created");
         assert_eq!(
             host.accept_module_message(proof).expect("proof should match"),
             ModuleEvent::Authenticated
@@ -563,7 +589,7 @@ mod tests {
         )
         .expect("second session");
         let result = different_module.accept_module_message(
-            create_authentication_response(&challenge, &[0x99; 32]).expect("proof"),
+            create_authentication_response(&challenge, MODULE_ID, &[0x42; 32], &[0x99; 32]).expect("proof"),
         );
         assert!(matches!(
             result,
@@ -578,7 +604,7 @@ mod tests {
         )
         .expect("third session");
         let result = different_manifest.accept_module_message(
-            create_authentication_response(&challenge, &[0x99; 32]).expect("proof"),
+            create_authentication_response(&challenge, MODULE_ID, &[0x42; 32], &[0x99; 32]).expect("proof"),
         );
         assert!(matches!(
             result,
@@ -593,7 +619,7 @@ mod tests {
             HostMessage::Authenticate { challenge } => challenge,
             _ => unreachable!("authentication message expected"),
         };
-        let proof = create_authentication_response(&challenge, &[0x98; 32]).expect("proof");
+        let proof = create_authentication_response(&challenge, MODULE_ID, &[0x42; 32], &[0x98; 32]).expect("proof");
         assert!(matches!(
             wrong_secret.accept_module_message(proof),
             Err(ProtocolError::AuthenticationFailed)
@@ -606,7 +632,7 @@ mod tests {
             [0x99; 32],
         )
         .expect("fresh session");
-        let replay = create_authentication_response(&challenge, &[0x99; 32]).expect("proof");
+        let replay = create_authentication_response(&challenge, MODULE_ID, &[0x42; 32], &[0x99; 32]).expect("proof");
         assert!(matches!(
             fresh_launch.accept_module_message(replay),
             Err(ProtocolError::AuthenticationFailed)
