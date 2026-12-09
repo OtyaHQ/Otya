@@ -2460,6 +2460,36 @@ mod publisher_trust_tests {
     }
 
     #[test]
+    fn install_ledger_round_trips_atomically_with_private_permissions() {
+        let directory = private_temp_directory("ledger");
+        let ledger = InstallLedger::new();
+        let file = save_install_ledger(&directory, &ledger).expect("save ledger");
+        assert_eq!(
+            fs::metadata(&file)
+                .expect("ledger metadata")
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+        let loaded = load_install_ledger(&directory).expect("reload ledger");
+        assert_eq!(loaded.installed_modules().count(), 0);
+        fs::remove_dir_all(directory).expect("remove temp directory");
+    }
+
+    #[test]
+    fn install_ledger_rejects_symlink_targets() {
+        use std::os::unix::fs::symlink;
+        let directory = private_temp_directory("ledger-symlink");
+        let outside = directory.with_extension("outside");
+        fs::write(&outside, "not an Otya ledger").expect("create outside target");
+        symlink(&outside, directory.join(INSTALL_LEDGER_FILE_NAME)).expect("create symlink");
+        assert!(load_install_ledger(&directory).is_err());
+        fs::remove_dir_all(&directory).expect("remove temp directory");
+        fs::remove_file(outside).expect("remove outside target");
+    }
+
+    #[test]
     fn parses_public_ed25519_key_and_rejects_bad_hex() {
         let key = parse_public_key_hex(TEST_PUBLIC_KEY).expect("valid public key");
         assert_eq!(encode_hex(&key), TEST_PUBLIC_KEY);
