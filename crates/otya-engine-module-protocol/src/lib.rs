@@ -105,6 +105,8 @@ pub enum ProtocolError {
     AlreadyAuthenticated,
     #[error("an invocation is already in flight")]
     RequestAlreadyInFlight,
+    #[error("request IDs must increase monotonically within a module session")]
+    NonMonotonicRequestId,
     #[error("no invocation is in flight")]
     NoRequestInFlight,
     #[error("module response request ID does not match the active invocation")]
@@ -129,6 +131,7 @@ pub struct ModuleProtocolSession {
     expected_proof: [u8; 32],
     authenticated: bool,
     in_flight_request: Option<u64>,
+    last_request_id: u64,
 }
 
 impl ModuleProtocolSession {
@@ -170,6 +173,7 @@ impl ModuleProtocolSession {
             expected_proof,
             authenticated: false,
             in_flight_request: None,
+            last_request_id: 0,
         })
     }
 
@@ -263,6 +267,10 @@ impl ModuleProtocolSession {
             payload,
         };
         validate_host_message(&message)?;
+        if request_id <= self.last_request_id {
+            return Err(ProtocolError::NonMonotonicRequestId);
+        }
+        self.last_request_id = request_id;
         self.in_flight_request = Some(request_id);
         Ok(message)
     }
@@ -820,6 +828,15 @@ mod tests {
                 retryable: true,
             }
         );
+        assert!(matches!(
+            host.begin_invocation(
+                REQUEST_ID,
+                "org.otya.tests.echo.run",
+                101,
+                serde_json::Value::Null
+            ),
+            Err(ProtocolError::NonMonotonicRequestId)
+        ));
         assert!(matches!(
             host.begin_invocation(
                 REQUEST_ID + 1,
