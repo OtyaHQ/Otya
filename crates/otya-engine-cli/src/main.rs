@@ -37,7 +37,7 @@ use otya_engine_modules::{
 };
 
 #[cfg(target_os = "linux")]
-use otya_engine_module_package::{TrustStore, TrustedPublisherRecord};
+use otya_engine_module_package::{InstallLedger, TrustStore, TrustedPublisherRecord};
 
 #[cfg(target_os = "linux")]
 use std::{
@@ -112,6 +112,12 @@ enum Command {
     Modules {
         #[command(subcommand)]
         command: ModulesCommand,
+    },
+    /// Inspect durable package installation and rollback state.
+    #[cfg(target_os = "linux")]
+    Packages {
+        #[command(subcommand)]
+        command: PackageCommand,
     },
     /// Manage publisher keys trusted by this local installation.
     #[cfg(target_os = "linux")]
@@ -234,6 +240,18 @@ enum ModulesCommand {
         capability: String,
         #[arg(long, value_name = "NAME")]
         instance: Option<String>,
+    },
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Subcommand)]
+enum PackageCommand {
+    /// List locally recorded installed modules and their anti-rollback release sequence.
+    Ledger {
+        #[arg(long, value_name = "NAME")]
+        instance: Option<String>,
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -387,6 +405,12 @@ fn run(cli: Cli) -> Result<(), String> {
                 capability,
                 instance,
             } => module_set_capability(&module_id, &capability, instance.as_deref(), false)?,
+        },
+        #[cfg(target_os = "linux")]
+        Command::Packages { command } => match command {
+            PackageCommand::Ledger { instance, json } => {
+                package_ledger_list(instance.as_deref(), json)?
+            }
         },
         #[cfg(target_os = "linux")]
         Command::Publishers { command } => match command {
@@ -721,6 +745,10 @@ const MODULE_POLICY_SCHEMA_VERSION: u32 = 1;
 #[cfg(target_os = "linux")]
 const PUBLISHER_TRUST_SCHEMA_VERSION: u32 = 1;
 #[cfg(target_os = "linux")]
+const INSTALL_LEDGER_FILE_NAME: &str = "module-installs.toml";
+#[cfg(target_os = "linux")]
+const MAX_INSTALL_LEDGER_FILE_BYTES: u64 = 128 * 1024;
+#[cfg(target_os = "linux")]
 const PUBLISHER_TRUST_FILE_NAME: &str = "publishers.toml";
 #[cfg(target_os = "linux")]
 const MAX_PUBLISHER_TRUST_RECORDS: usize = 256;
@@ -986,6 +1014,102 @@ fn save_module_policy(directory: &Path, policy: &ModulePolicyFile) -> Result<Pat
         format!("# Otya Engine module approvals. Owner-controlled; mode 0600.\n{serialized}");
     otya_engine_core::replace_private_file(directory, MODULE_POLICY_FILE_NAME, contents.as_bytes())
         .map_err(|error| format!("could not atomically save module approvals: {error}"))
+}
+
+#[cfg(target_os = "linux")]
+fn load_install_ledger(directory: &Path) -> Result<InstallLedger, String> {
+    let path = directory.join(INSTALL_LEDGER_FILE_NAME);
+    match fs::symlink_metadata(&path) {
+        Ok(_) => {
+            otya_engine_core::prepare_private_file(directory, INSTALL_LEDGER_FILE_NAME)
+                .map_err(|error| format!("install ledger file is not safe: {error}"))?;
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(InstallLedger::new());
+        }
+        Err(error) => return Err(format!("cannot inspect install ledger: {error}")),
+    }
+
+    let metadata = fs::metadata(&path)
+        .map_err(|error| format!("cannot inspect install ledger size: {error}"))?;
+    if metadata.len() > MAX_INSTALL_LEDGER_FILE_BYTES {
+        return Err("install ledger exceeds the 128 KiB safety limit".to_owned());
+    }
+    let source = fs::read_to_string(&path)
+        .map_err(|error| format!("cannot read install ledger {}: {error}", path.display()))?;
+    let ledger: InstallLedger = toml::from_str(&source)
+        .map_err(|error| format!("install ledger {} is invalid: {error}", path.display()))?;
+    ledger
+        .validate_state()
+        .map_err(|error| format!("install ledger failed validation: {error}"))?;
+    Ok(ledger)
+}
+
+#[cfg(target_os = "linux")]
+fn save_install_ledger(directory: &Path, ledger: &InstallLedger) -> Result<PathBuf, String> {
+    ledger
+        .validate_state()
+        .map_err(|error| format!("refusing to save invalid install ledger: {error}"))?;
+    let serialized = toml::to_string_pretty(ledger)
+        .map_err(|error| format!("could not serialize install ledger: {error}"))?;
+    if serialized.len() as u64 > MAX_INSTALL_LEDGER_FILE_BYTES {
+        return Err("refusing to save install ledger larger than 128 KiB".to_owned());
+    }
+    let contents = format!(
+        "# Otya installed module release ledger. Owner-controlled; mode 0600.\\n{serialized}"
+    );
+    otya_engine_core::replace_private_file(
+        directory,
+        INSTALL_LEDGER_FILE_NAME,
+        contents.as_bytes(),
+    )
+    .map_err(|error| format!("could not atomically save install ledger: {error}"))
+}
+
+#[cfg(target_os = "linux")]
+fn package_ledger_list(instance: Option<&str>, json: bool) -> Result<(), String> {
+    let paths = discover_engine_paths_for(instance).map_err(|error| error.to_string())?;
+    let ledger = load_install_ledger(&paths.config_dir)?;
+    let installed = ledger
+        .installed_modules()
+        .map(|(module_id, release_sequence)| {
+            serde_json::json!({
+                "module_id": module_id,
+                "release_sequence": release_sequence
+            })
+        })
+        .collect::<Vec<_>>();
+
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&serde_json::json!({
+                "instance": paths.instance,
+                "file": paths.config_dir.join(INSTALL_LEDGER_FILE_NAME),
+                "installed": installed
+            }))
+            .map_err(|error| error.to_string())?
+        );
+    } else {
+        println!(
+            "Otya installed module ledger (instance: {})",
+            paths.instance.as_deref().unwrap_or("default")
+        );
+        println!("ledger: {}", paths.config_dir.join(INSTALL_LEDGER_FILE_NAME).display());
+        if installed.is_empty() {
+            println!("No installed third-party modules are recorded.");
+        } else {
+            for item in installed {
+                println!(
+                    "- {} release sequence {}",
+                    item["module_id"].as_str().unwrap_or("invalid"),
+                    item["release_sequence"].as_u64().unwrap_or_default()
+                );
+            }
+        }
+        println!("This is read-only inventory; verification alone never records an installation.");
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "linux")]
