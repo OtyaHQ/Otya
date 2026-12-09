@@ -4,8 +4,9 @@
 //!
 //! The supervisor claims one due operation, checks a trusted project grant,
 //! dispatches only to an explicitly registered handler, and records the
-//! handler's result or retryable failure. It does not create threads, run a
-//! polling loop, start a network listener, resolve secrets, or contact providers.
+//! handler's result or retryable failure. The one-shot supervisor does not
+//! run a polling loop or start a network listener. Its optional WorkerRunner
+//! uses bounded standard-library scoped threads; no async runtime is required.
 //!
 //! The caller is a trusted host component. It must authenticate the operator
 //! or service principal before constructing ExecutionGrant, generate lease
