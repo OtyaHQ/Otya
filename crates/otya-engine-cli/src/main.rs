@@ -32,8 +32,8 @@ use otya_engine_supervisor::{
 
 #[cfg(target_os = "linux")]
 use otya_engine_modules::{
-    ModuleError, ModuleHandlerRegistrar, ModuleManifest, ModuleOperation, ModuleRegistry,
-    OperationModule, OperatorModuleApproval, MODULE_API_VERSION,
+    MODULE_API_VERSION, ModuleError, ModuleHandlerRegistrar, ModuleManifest, ModuleOperation,
+    ModuleRegistry, OperationModule, OperatorModuleApproval,
 };
 
 #[cfg(target_os = "linux")]
@@ -589,9 +589,8 @@ const LOCAL_SELF_CHECK_SCOPE: &str = "module.org.otya.engine.health";
 const LOCAL_SELF_CHECK_KIND: &str = "org.otya.engine.health.check";
 
 #[cfg(target_os = "linux")]
-static HEALTH_MODULE_OPERATIONS: [ModuleOperation; 1] = [
-    ModuleOperation::new(LOCAL_SELF_CHECK_KIND, &[]),
-];
+static HEALTH_MODULE_OPERATIONS: [ModuleOperation; 1] =
+    [ModuleOperation::new(LOCAL_SELF_CHECK_KIND, &[])];
 
 #[cfg(target_os = "linux")]
 static HEALTH_MODULE_MANIFEST: ModuleManifest = ModuleManifest {
@@ -649,7 +648,6 @@ impl OperationHandler for StorageHealthHandler {
     }
 }
 
-
 #[cfg(target_os = "linux")]
 struct StorageHealthModule {
     store: Arc<SqliteStore>,
@@ -681,12 +679,9 @@ fn register_local_health_module(
 ) -> Result<ExecutionGrant, String> {
     // This approval is compiled into the trusted host. Module metadata cannot
     // construct or expand the operator's approval decision.
-    let approval = OperatorModuleApproval::new(
-        HEALTH_MODULE_ID,
-        true,
-        std::iter::empty::<String>(),
-    )
-    .map_err(|error| error.to_string())?;
+    let approval =
+        OperatorModuleApproval::new(HEALTH_MODULE_ID, true, std::iter::empty::<String>())
+            .map_err(|error| error.to_string())?;
     let mut registry = ModuleRegistry::new();
     registry
         .register_module(StorageHealthModule { store }, approval)
