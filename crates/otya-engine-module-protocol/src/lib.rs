@@ -627,12 +627,10 @@ mod tests {
         )
         .expect("third session");
         let result = different_manifest.accept_module_message(
-            create_authentication_response(&challenge, MODULE_ID, &[0x42; 32], &[0x99; 32]).expect("proof"),
+            create_authentication_response(&challenge, MODULE_ID, &[0x42; 32], &[0x99; 32])
+                .expect("proof"),
         );
-        assert!(matches!(
-            result,
-            Err(ProtocolError::AuthenticationFailed)
-        ));
+        assert!(matches!(result, Err(ProtocolError::AuthenticationFailed)));
     }
 
     #[test]
