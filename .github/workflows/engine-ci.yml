@@ -89,6 +89,48 @@ jobs:
           cargo run -p otya-engine-cli -- worker run --config "$STORAGE_CONFIG" --instance ci-worker --once --json
           cargo run -p otya-engine-cli -- worker status --instance ci-worker --json
 
+          WORKER_LOG="${RUNNER_TEMP}/otya-worker-run.log"
+          ./target/debug/otya worker run --config "$STORAGE_CONFIG" --instance ci-worker --poll-interval-ms 200 >"$WORKER_LOG" 2>&1 &
+          WORKER_PID=$!
+          RUNNING=0
+          for attempt in $(seq 1 50); do
+            if ./target/debug/otya worker status --instance ci-worker --json | grep -q '"status": "running"'; then
+              RUNNING=1
+              break
+            fi
+            if ! kill -0 "$WORKER_PID" 2>/dev/null; then
+              cat "$WORKER_LOG"
+              echo "worker exited before reporting running" >&2
+              exit 1
+            fi
+            sleep 0.1
+          done
+          if [ "$RUNNING" != "1" ]; then
+            cat "$WORKER_LOG"
+            kill "$WORKER_PID" 2>/dev/null || true
+            wait "$WORKER_PID" || true
+            echo "worker did not become ready" >&2
+            exit 1
+          fi
+          ./target/debug/otya worker stop --instance ci-worker --json
+          STOPPED=0
+          for attempt in $(seq 1 50); do
+            if ./target/debug/otya worker status --instance ci-worker --json | grep -q '"status": "stopped"'; then
+              STOPPED=1
+              break
+            fi
+            sleep 0.1
+          done
+          if [ "$STOPPED" != "1" ]; then
+            cat "$WORKER_LOG"
+            kill "$WORKER_PID" 2>/dev/null || true
+            wait "$WORKER_PID" || true
+            echo "worker did not stop gracefully" >&2
+            exit 1
+          fi
+          wait "$WORKER_PID"
+          cat "$WORKER_LOG"
+
       - name: Validate example configuration
         run: cargo run -p otya-engine-cli -- config validate --file examples/otya-engine.toml
 
