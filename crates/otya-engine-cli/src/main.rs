@@ -1292,6 +1292,9 @@ fn package_install(
 
     let manifest_digest = encode_hex(verified.manifest_sha256());
     let executable_digest = encode_hex(&verified.manifest().executable_sha256);
+    otya_engine_core::sync_private_directory(&stage_dir)
+        .map_err(|error| format!("cannot sync completed module staging directory: {error}"))?;
+
     let version_name = format!(
         "release-{}-{}",
         verified.manifest().release_sequence,
