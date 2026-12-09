@@ -401,7 +401,6 @@ impl<'a> OperationSupervisor<'a> {
             }
         }
     }
-
 }
 
 fn validate_identifier(field: &'static str, value: &str) -> Result<(), SupervisorError> {
