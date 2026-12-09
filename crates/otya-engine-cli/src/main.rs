@@ -38,13 +38,14 @@ use otya_engine_modules::{
 
 #[cfg(target_os = "linux")]
 use otya_engine_module_package::{
-    InstallLedger, SignedModulePackage, TrustStore, TrustedPublisherRecord, verify_package,
+    InstallLedger, SignedModulePackage, TrustStore, TrustedPublisherRecord, read_package_container,
+    verify_package,
 };
 
 #[cfg(target_os = "linux")]
 use std::{
     fs::File,
-    io::Read,
+    io::{self, Read, Seek, SeekFrom},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -248,6 +249,15 @@ enum ModulesCommand {
 #[cfg(target_os = "linux")]
 #[derive(Debug, Subcommand)]
 enum PackageCommand {
+    /// Install one signed Otya package into a private immutable version directory; does not launch it.
+    Install {
+        #[arg(long, value_name = "FILE")]
+        file: PathBuf,
+        #[arg(long, value_name = "NAME")]
+        instance: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
     /// Verify a signed module manifest and executable using this installation's publisher trust and rollback ledger.
     Verify {
         #[arg(long, value_name = "FILE")]
@@ -424,6 +434,9 @@ fn run(cli: Cli) -> Result<(), String> {
         },
         #[cfg(target_os = "linux")]
         Command::Packages { command } => match command {
+            PackageCommand::Install { file, instance, json } => {
+                package_install(&file, instance.as_deref(), json)?
+            }
             PackageCommand::Verify {
                 manifest,
                 executable,
@@ -770,6 +783,8 @@ const MODULE_POLICY_SCHEMA_VERSION: u32 = 1;
 const PUBLISHER_TRUST_SCHEMA_VERSION: u32 = 1;
 #[cfg(target_os = "linux")]
 const INSTALL_LEDGER_FILE_NAME: &str = "module-installs.toml";
+#[cfg(target_os = "linux")]
+const PACKAGE_INSTALL_LOCK_FILE: &str = "package-install.lock";
 #[cfg(target_os = "linux")]
 const MAX_SIGNED_MODULE_MANIFEST_FILE_BYTES: u64 = 64 * 1024;
 #[cfg(target_os = "linux")]
@@ -1139,6 +1154,151 @@ fn package_ledger_list(instance: Option<&str>, initialize: bool, json: bool) -> 
             }
         }
         println!("This is read-only inventory; verification alone never records an installation.");
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn package_install(
+    package_path: &Path,
+    instance: Option<&str>,
+    json: bool,
+) -> Result<(), String> {
+    let paths = discover_engine_paths_for(instance).map_err(|error| error.to_string())?;
+    otya_engine_core::prepare_engine_directories(&paths)
+        .map_err(|error| format!("cannot prepare private package installation directories: {error}"))?;
+    let _lock = acquire_package_install_lock(&paths.state_dir)?;
+
+    let trust = load_publisher_trust(&paths.config_dir)?;
+    let mut ledger = load_install_ledger(&paths.config_dir)?;
+    let package_file = File::open(package_path).map_err(|error| {
+        format!("cannot open Otya package {}: {error}", package_path.display())
+    })?;
+    let mut archive = read_package_container(package_file)
+        .map_err(|error| format!("Otya package container is invalid: {error}"))?;
+    let package = archive.package().clone();
+
+    if package.manifest.module_api_version != MODULE_API_VERSION {
+        return Err(format!(
+            "module {} targets API version {}, but this engine supports version {}",
+            package.manifest.module_id, package.manifest.module_api_version, MODULE_API_VERSION
+        ));
+    }
+
+    let signed_manifest = toml::to_string_pretty(&package)
+        .map_err(|error| format!("cannot serialize signed module manifest: {error}"))?;
+    if signed_manifest.len() > 64 * 1024 {
+        return Err("signed module manifest exceeds the 64 KiB installation limit".to_owned());
+    }
+
+    let modules_root = paths.data_dir.join("modules");
+    otya_engine_core::prepare_private_directory(&modules_root)
+        .map_err(|error| format!("cannot prepare private modules directory: {error}"))?;
+    let module_root = modules_root.join(&package.manifest.module_id);
+    otya_engine_core::prepare_private_directory(&module_root)
+        .map_err(|error| format!("cannot prepare private module directory: {error}"))?;
+
+    let stage_name = format!(".staging-{}", random_hex(16)?);
+    let stage_dir = otya_engine_core::create_private_subdirectory(&module_root, &stage_name)
+        .map_err(|error| format!("cannot create private module staging directory: {error}"))?;
+    otya_engine_core::create_private_file(
+        &stage_dir,
+        "manifest.toml",
+        signed_manifest.as_bytes(),
+    )
+    .map_err(|error| format!("cannot store signed module manifest in staging: {error}"))?;
+
+    let executable_path = stage_dir.join("module.bin");
+    let mut staged_executable =
+        otya_engine_core::create_private_executable_file(&stage_dir, "module.bin")
+            .map_err(|error| format!("cannot create non-executable module staging file: {error}"))?;
+    let copied = io::copy(archive.executable_mut(), &mut staged_executable)
+        .map_err(|error| format!("cannot stage module executable payload: {error}"))?;
+    if copied == 0 {
+        return Err("module package contains an empty executable payload".to_owned());
+    }
+    archive
+        .finish()
+        .map_err(|error| format!("Otya package container did not end cleanly: {error}"))?;
+
+    staged_executable
+        .seek(SeekFrom::Start(0))
+        .map_err(|error| format!("cannot rewind staged module executable for verification: {error}"))?;
+    let verified = verify_package(&package, &mut staged_executable, &trust, &ledger)
+        .map_err(|error| format!("module package verification failed; nothing was published: {error}"))?;
+    if verified.manifest().module_api_version != MODULE_API_VERSION {
+        return Err("module API compatibility changed during package verification".to_owned());
+    }
+
+    otya_engine_core::seal_private_executable_file(&staged_executable, &executable_path)
+        .map_err(|error| format!("cannot seal verified module executable: {error}"))?;
+    drop(staged_executable);
+
+    let manifest_digest = encode_hex(verified.manifest_sha256());
+    let executable_digest = encode_hex(&verified.manifest().executable_sha256);
+    let version_name = format!(
+        "release-{}-{}",
+        verified.manifest().release_sequence,
+        &manifest_digest[..16]
+    );
+    let final_dir = otya_engine_core::publish_private_subdirectory(
+        &module_root,
+        &stage_name,
+        &version_name,
+    )
+    .map_err(|error| {
+        format!(
+            "verified module files remain in private staging at {}; version publication failed: {error}",
+            stage_dir.display()
+        )
+    })?;
+
+    ledger
+        .record_verified(&verified)
+        .map_err(|error| {
+            format!(
+                "module files were published at {} but rollback ledger update was refused: {error}",
+                final_dir.display()
+            )
+        })?;
+    let ledger_path = save_install_ledger(&paths.config_dir, &ledger).map_err(|error| {
+        format!(
+            "module files were published at {}, but the rollback ledger could not be committed: {error}; the module is not registered as installed",
+            final_dir.display()
+        )
+    })?;
+
+    if json {
+        let output = serde_json::json!({
+            "verified": true,
+            "installed": true,
+            "launchable": false,
+            "instance": paths.instance,
+            "module_id": verified.manifest().module_id,
+            "module_version": verified.manifest().module_version,
+            "release_sequence": verified.manifest().release_sequence,
+            "signing_key_id": verified.signing_key_id(),
+            "manifest_sha256": manifest_digest,
+            "executable_sha256": executable_digest,
+            "install_directory": final_dir,
+            "executable": final_dir.join("module.bin"),
+            "ledger": ledger_path,
+        });
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&output).map_err(|error| error.to_string())?
+        );
+    } else {
+        println!(
+            "Installed verified module {} ({})",
+            verified.manifest().module_id,
+            verified.manifest().module_version
+        );
+        println!("publisher: {}", verified.signing_key_id());
+        println!("release sequence: {}", verified.manifest().release_sequence);
+        println!("install directory: {}", final_dir.display());
+        println!("rollback ledger: {}", ledger_path.display());
+        println!("The package is installed but cannot be launched by this Otya Engine build.");
     }
     Ok(())
 }
@@ -2170,6 +2330,48 @@ fn enqueue_health_check(
         println!("Queued local worker operation: {id}");
     }
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn acquire_package_install_lock(state_dir: &Path) -> Result<File, String> {
+    let path = state_dir.join(PACKAGE_INSTALL_LOCK_FILE);
+    let fd = open(
+        &path,
+        OFlags::RDWR | OFlags::CREATE | OFlags::CLOEXEC | OFlags::NOFOLLOW,
+        Mode::from_raw_mode(0o600),
+    )
+    .map_err(|error| {
+        format!(
+            "cannot open private package installation lock {}: {error}",
+            path.display()
+        )
+    })?;
+    let metadata = fstat(&fd).map_err(|error| {
+        format!(
+            "cannot inspect package installation lock {}: {error}",
+            path.display()
+        )
+    })?;
+    if metadata.st_mode & 0o170000 != 0o100000
+        || u64::from(metadata.st_uid) != geteuid().as_raw() as u64
+    {
+        return Err(format!(
+            "package installation lock {} is not a regular file owned by this operator",
+            path.display()
+        ));
+    }
+    fchmod(&fd, Mode::from_raw_mode(0o600)).map_err(|error| {
+        format!("cannot secure package installation lock {}: {error}", path.display())
+    })?;
+    let file = File::from(fd);
+    fs2::FileExt::try_lock_exclusive(&file).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::WouldBlock {
+            "another Otya package installation is already running for this installation".to_owned()
+        } else {
+            format!("cannot acquire package installation lock: {error}")
+        }
+    })?;
+    Ok(file)
 }
 
 #[cfg(target_os = "linux")]
