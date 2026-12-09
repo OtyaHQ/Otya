@@ -8,8 +8,8 @@
 
 use std::io::{self, Read, Write};
 
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use hmac::{Hmac, Mac};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::Sha256;
 use subtle::ConstantTimeEq;
 
@@ -456,9 +456,7 @@ pub fn validate_module_message(message: &ModuleMessage) -> Result<(), ProtocolEr
             if code.is_empty()
                 || code.len() > MAX_FAILURE_CODE_BYTES
                 || !code.bytes().all(|byte| {
-                    byte.is_ascii_lowercase()
-                        || byte.is_ascii_digit()
-                        || b"._-".contains(&byte)
+                    byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"._-".contains(&byte)
                 })
             {
                 return Err(ProtocolError::InvalidField("failure_code"));
@@ -504,9 +502,8 @@ fn valid_dns_segment(segment: &str) -> bool {
 }
 
 fn authentication_proof(challenge: &AuthChallenge, secret: &[u8; 32]) -> [u8; 32] {
-    let mut authenticated_data = Vec::with_capacity(
-        AUTH_DOMAIN.len() + 4 + 2 + challenge.module_id.len() + 32 + 32,
-    );
+    let mut authenticated_data =
+        Vec::with_capacity(AUTH_DOMAIN.len() + 4 + 2 + challenge.module_id.len() + 32 + 32);
     authenticated_data.extend_from_slice(AUTH_DOMAIN);
     authenticated_data.extend_from_slice(&challenge.protocol_version.to_be_bytes());
     authenticated_data.extend_from_slice(&(challenge.module_id.len() as u16).to_be_bytes());
@@ -517,8 +514,7 @@ fn authentication_proof(challenge: &AuthChallenge, secret: &[u8; 32]) -> [u8; 32
 }
 
 fn hmac_sha256(key: &[u8; 32], message: &[u8]) -> [u8; 32] {
-    let mut mac = Hmac::<Sha256>::new_from_slice(key)
-        .expect("HMAC accepts keys of any length");
+    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC accepts keys of any length");
     mac.update(message);
     let digest = mac.finalize().into_bytes();
     let mut result = [0_u8; 32];
@@ -551,9 +547,12 @@ mod tests {
             _ => unreachable!("authentication message expected"),
         };
         let response =
-            create_authentication_response(&challenge, MODULE_ID, &[0x42; 32], &[0x99; 32]).expect("child response");
+            create_authentication_response(&challenge, MODULE_ID, &[0x42; 32], &[0x99; 32])
+                .expect("child response");
         assert_eq!(
-            session.accept_module_message(response).expect("proof accepted"),
+            session
+                .accept_module_message(response)
+                .expect("proof accepted"),
             ModuleEvent::Authenticated
         );
     }
@@ -562,10 +561,9 @@ mod tests {
     fn hmac_sha256_matches_rfc_style_known_vector() {
         let actual = hmac_sha256(&[0x0b; 32], b"Hi There");
         let expected = [
-            0x19, 0x8a, 0x60, 0x7e, 0xb4, 0x4b, 0xfb, 0xc6,
-            0x99, 0x03, 0xa0, 0xf1, 0xcf, 0x2b, 0xbd, 0xc5,
-            0xba, 0x0a, 0xa3, 0xf3, 0xd9, 0xae, 0x3c, 0x1c,
-            0x7a, 0x3b, 0x16, 0x96, 0xa0, 0xb6, 0x8c, 0xf7,
+            0x19, 0x8a, 0x60, 0x7e, 0xb4, 0x4b, 0xfb, 0xc6, 0x99, 0x03, 0xa0, 0xf1, 0xcf, 0x2b,
+            0xbd, 0xc5, 0xba, 0x0a, 0xa3, 0xf3, 0xd9, 0xae, 0x3c, 0x1c, 0x7a, 0x3b, 0x16, 0x96,
+            0xa0, 0xb6, 0x8c, 0xf7,
         ];
         assert_eq!(actual, expected);
     }
@@ -587,18 +585,14 @@ mod tests {
             Err(ProtocolError::InvalidField("module_id"))
         ));
         assert!(matches!(
-            create_authentication_response(
-                &challenge,
-                MODULE_ID,
-                &[0x44; 32],
-                &[0x99; 32]
-            ),
+            create_authentication_response(&challenge, MODULE_ID, &[0x44; 32], &[0x99; 32]),
             Err(ProtocolError::InvalidField("manifest_sha256"))
         ));
-        let proof =
-            create_authentication_response(&challenge, MODULE_ID, &[0x42; 32], &[0x99; 32]).expect("proof should be created");
+        let proof = create_authentication_response(&challenge, MODULE_ID, &[0x42; 32], &[0x99; 32])
+            .expect("proof should be created");
         assert_eq!(
-            host.accept_module_message(proof).expect("proof should match"),
+            host.accept_module_message(proof)
+                .expect("proof should match"),
             ModuleEvent::Authenticated
         );
 
@@ -611,12 +605,10 @@ mod tests {
         )
         .expect("second session");
         let result = different_module.accept_module_message(
-            create_authentication_response(&challenge, MODULE_ID, &[0x42; 32], &[0x99; 32]).expect("proof"),
+            create_authentication_response(&challenge, MODULE_ID, &[0x42; 32], &[0x99; 32])
+                .expect("proof"),
         );
-        assert!(matches!(
-            result,
-            Err(ProtocolError::AuthenticationFailed)
-        ));
+        assert!(matches!(result, Err(ProtocolError::AuthenticationFailed)));
 
         let mut different_manifest = ModuleProtocolSession::new(
             MODULE_ID,
@@ -642,7 +634,8 @@ mod tests {
             HostMessage::Authenticate { challenge } => challenge,
             _ => unreachable!("authentication message expected"),
         };
-        let proof = create_authentication_response(&challenge, MODULE_ID, &[0x42; 32], &[0x98; 32]).expect("proof");
+        let proof = create_authentication_response(&challenge, MODULE_ID, &[0x42; 32], &[0x98; 32])
+            .expect("proof");
         assert!(matches!(
             wrong_secret.accept_module_message(proof),
             Err(ProtocolError::AuthenticationFailed)
@@ -656,7 +649,9 @@ mod tests {
             [0x99; 32],
         )
         .expect("fresh session");
-        let replay = create_authentication_response(&challenge, MODULE_ID, &[0x42; 32], &[0x99; 32]).expect("proof");
+        let replay =
+            create_authentication_response(&challenge, MODULE_ID, &[0x42; 32], &[0x99; 32])
+                .expect("proof");
         assert!(matches!(
             fresh_launch.accept_module_message(replay),
             Err(ProtocolError::AuthenticationFailed)
@@ -684,7 +679,12 @@ mod tests {
             }
         ));
         assert!(matches!(
-            host.begin_invocation(REQUEST_ID + 1, "org.otya.tests.echo.run", 101, payload.clone()),
+            host.begin_invocation(
+                REQUEST_ID + 1,
+                "org.otya.tests.echo.run",
+                101,
+                payload.clone()
+            ),
             Err(ProtocolError::RequestAlreadyInFlight)
         ));
         assert!(matches!(
@@ -747,8 +747,7 @@ mod tests {
         };
         let mut bytes = Vec::new();
         write_module_message(&mut bytes, &message).expect("message should encode");
-        let decoded =
-            read_module_message(&mut Cursor::new(bytes)).expect("message should decode");
+        let decoded = read_module_message(&mut Cursor::new(bytes)).expect("message should decode");
         assert_eq!(decoded, message);
 
         let mut oversized = Cursor::new(((MAX_FRAME_BYTES as u32) + 1).to_be_bytes());
@@ -776,10 +775,7 @@ mod tests {
             deadline_unix_ms: 100,
             payload: large_payload,
         });
-        assert!(matches!(
-            result,
-            Err(ProtocolError::PayloadTooLarge { .. })
-        ));
+        assert!(matches!(result, Err(ProtocolError::PayloadTooLarge { .. })));
     }
 
     #[test]
