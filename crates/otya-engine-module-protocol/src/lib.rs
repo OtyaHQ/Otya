@@ -574,6 +574,18 @@ mod tests {
     }
 
     #[test]
+    fn hmac_sha256_matches_rfc_style_known_vector() {
+        let actual = hmac_sha256(&[0x0b; 32], b"Hi There");
+        let expected = [
+            0x19, 0x8a, 0x60, 0x7e, 0xb4, 0x4b, 0xfb, 0xc6,
+            0x99, 0x03, 0xa0, 0xf1, 0xcf, 0x2b, 0xbd, 0xc5,
+            0xba, 0x0a, 0xa3, 0xf3, 0xd9, 0xae, 0x3c, 0x1c,
+            0x7a, 0x3b, 0x16, 0x96, 0xa0, 0xb6, 0x8c, 0xf7,
+        ];
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
     fn authenticates_exact_module_manifest_and_launch_nonce() {
         let mut host = session();
         let challenge = match host.authentication_message() {
