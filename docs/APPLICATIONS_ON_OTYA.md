@@ -172,4 +172,4 @@ The CLI's future project scaffolder should generate a starter app, manifest, rou
 - Published SDK release, semver compatibility policy and templates/scaffolder.
 - First deployed Worker preview and real browser end-to-end test.
 
-The SDK and sample are a foundation to verify the architecture, not a production application platform yet.
+The SDK and sample are a foundation to verify the architecture, not a production application platform yet. Durable operation handlers use the separate `otya-engine-modules` crate: operation declarations identify required capabilities, and the local host grants only operator-approved capabilities in a module-specific scope. The current implementation supports trusted statically linked Rust modules only; it does not dynamically load or sandbox third-party code. See [Module Security Model](MODULE_SECURITY_MODEL.md).
