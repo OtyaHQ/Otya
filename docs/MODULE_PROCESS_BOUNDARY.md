@@ -31,7 +31,7 @@ Messages are length-prefixed with a 4-byte big-endian length followed by one JSO
 - Maximum failure code: 80 bytes.
 - Protocol version 1 permits one invocation in flight per session.
 - The host session accepts only operation kinds explicitly supplied from the approved manifest, and each kind must be namespaced below the module ID.
-- Every heartbeat, result and failure must carry the active request ID. Stale, unsolicited or mismatched responses are rejected.
+- Request IDs must increase monotonically within a session and are never reused. Every heartbeat, result and failure must carry the active request ID. Stale, unsolicited, duplicate or mismatched responses are rejected.
 - Unknown JSON fields, malformed identifiers, empty frames and truncated frames are rejected.
 
 A deadline is carried in each invocation, but this protocol crate does not enforce timeouts. The host launcher must enforce deadlines independently and terminate/reap a child that exceeds them. The child cannot extend its own deadline.
