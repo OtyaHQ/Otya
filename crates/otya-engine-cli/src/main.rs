@@ -1188,14 +1188,11 @@ impl Drop for PackageStageGuard {
 }
 
 #[cfg(target_os = "linux")]
-fn package_install(
-    package_path: &Path,
-    instance: Option<&str>,
-    json: bool,
-) -> Result<(), String> {
+fn package_install(package_path: &Path, instance: Option<&str>, json: bool) -> Result<(), String> {
     let paths = discover_engine_paths_for(instance).map_err(|error| error.to_string())?;
-    otya_engine_core::prepare_engine_directories(&paths)
-        .map_err(|error| format!("cannot prepare private package installation directories: {error}"))?;
+    otya_engine_core::prepare_engine_directories(&paths).map_err(|error| {
+        format!("cannot prepare private package installation directories: {error}")
+    })?;
     let _lock = acquire_package_install_lock(&paths.state_dir)?;
 
     let trust = load_publisher_trust(&paths.config_dir)?;
