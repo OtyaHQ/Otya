@@ -37,7 +37,9 @@ use otya_engine_modules::{
 };
 
 #[cfg(target_os = "linux")]
-use otya_engine_module_package::{InstallLedger, TrustStore, TrustedPublisherRecord};
+use otya_engine_module_package::{
+    InstallLedger, SignedModulePackage, TrustStore, TrustedPublisherRecord, verify_package,
+};
 
 #[cfg(target_os = "linux")]
 use std::{
@@ -246,6 +248,17 @@ enum ModulesCommand {
 #[cfg(target_os = "linux")]
 #[derive(Debug, Subcommand)]
 enum PackageCommand {
+    /// Verify a signed module manifest and executable using this installation's publisher trust and rollback ledger.
+    Verify {
+        #[arg(long, value_name = "FILE")]
+        manifest: PathBuf,
+        #[arg(long, value_name = "FILE")]
+        executable: PathBuf,
+        #[arg(long, value_name = "NAME")]
+        instance: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
     /// List locally recorded installed modules and their anti-rollback release sequence.
     Ledger {
         #[arg(long, value_name = "NAME")]
@@ -411,6 +424,12 @@ fn run(cli: Cli) -> Result<(), String> {
         },
         #[cfg(target_os = "linux")]
         Command::Packages { command } => match command {
+            PackageCommand::Verify {
+                manifest,
+                executable,
+                instance,
+                json,
+            } => package_verify(&manifest, &executable, instance.as_deref(), json)?,
             PackageCommand::Ledger {
                 instance,
                 initialize,
@@ -751,6 +770,8 @@ const MODULE_POLICY_SCHEMA_VERSION: u32 = 1;
 const PUBLISHER_TRUST_SCHEMA_VERSION: u32 = 1;
 #[cfg(target_os = "linux")]
 const INSTALL_LEDGER_FILE_NAME: &str = "module-installs.toml";
+#[cfg(target_os = "linux")]
+const MAX_SIGNED_MODULE_MANIFEST_FILE_BYTES: u64 = 64 * 1024;
 #[cfg(target_os = "linux")]
 const MAX_INSTALL_LEDGER_FILE_BYTES: u64 = 128 * 1024;
 #[cfg(target_os = "linux")]
@@ -1118,6 +1139,84 @@ fn package_ledger_list(instance: Option<&str>, initialize: bool, json: bool) -> 
             }
         }
         println!("This is read-only inventory; verification alone never records an installation.");
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn package_verify(
+    manifest_path: &Path,
+    executable_path: &Path,
+    instance: Option<&str>,
+    json: bool,
+) -> Result<(), String> {
+    let manifest_file = File::open(manifest_path).map_err(|error| {
+        format!("cannot open signed package manifest {}: {error}", manifest_path.display())
+    })?;
+    let mut manifest_source = String::new();
+    manifest_file
+        .take(MAX_SIGNED_MODULE_MANIFEST_FILE_BYTES + 1)
+        .read_to_string(&mut manifest_source)
+        .map_err(|error| format!("cannot read signed package manifest: {error}"))?;
+    if manifest_source.len() as u64 > MAX_SIGNED_MODULE_MANIFEST_FILE_BYTES {
+        return Err("signed package manifest exceeds the 64 KiB safety limit".to_owned());
+    }
+    let package: SignedModulePackage = toml::from_str(&manifest_source).map_err(|error| {
+        format!("signed package manifest {} is invalid: {error}", manifest_path.display())
+    })?;
+
+    let paths = discover_engine_paths_for(instance).map_err(|error| error.to_string())?;
+    let trust = load_publisher_trust(&paths.config_dir)?;
+    let ledger = load_install_ledger(&paths.config_dir)?;
+    let executable = File::open(executable_path).map_err(|error| {
+        format!("cannot open module executable {}: {error}", executable_path.display())
+    })?;
+    let verified = verify_package(&package, executable, &trust, &ledger)
+        .map_err(|error| format!("module package verification failed: {error}"))?;
+
+    if verified.manifest().module_api_version != MODULE_API_VERSION {
+        return Err(format!(
+            "module {} targets API version {}, but this engine supports version {}",
+            verified.manifest().module_id,
+            verified.manifest().module_api_version,
+            MODULE_API_VERSION
+        ));
+    }
+
+    let manifest_sha256 = encode_hex(verified.manifest_sha256());
+    let executable_sha256 = encode_hex(&verified.manifest().executable_sha256);
+    if json {
+        let output = serde_json::json!({
+            "verified": true,
+            "installed": false,
+            "launchable": false,
+            "instance": paths.instance,
+            "module_id": verified.manifest().module_id,
+            "name": verified.manifest().name,
+            "module_version": verified.manifest().module_version,
+            "release_sequence": verified.manifest().release_sequence,
+            "module_api_version": verified.manifest().module_api_version,
+            "signing_key_id": verified.signing_key_id(),
+            "manifest_sha256": manifest_sha256,
+            "executable_sha256": executable_sha256,
+            "operations": verified.manifest().operations,
+        });
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&output).map_err(|error| error.to_string())?
+        );
+    } else {
+        println!(
+            "Verified module package {} ({})",
+            verified.manifest().module_id,
+            verified.manifest().module_version
+        );
+        println!("publisher: {}", verified.signing_key_id());
+        println!("release sequence: {}", verified.manifest().release_sequence);
+        println!("manifest SHA-256: {manifest_sha256}");
+        println!("executable SHA-256: {executable_sha256}");
+        println!("signature, executable digest, publisher trust and rollback checks: passed");
+        println!("This command does not install, enable, launch or execute the module.");
     }
     Ok(())
 }
