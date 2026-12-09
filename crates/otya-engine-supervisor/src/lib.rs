@@ -782,7 +782,7 @@ mod tests {
 
     #[test]
     fn invalid_grants_and_duplicate_handlers_are_rejected() {
-        assert!(ExecutionGrant::new("Project.Demo", ["demo.echo"], []).is_err());
+        assert!(ExecutionGrant::new("Project.Demo", ["demo.echo"], std::iter::empty::<String>()).is_err());
 
         let store = MemoryStore::default();
         let mut supervisor = OperationSupervisor::new(&store);
