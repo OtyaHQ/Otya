@@ -434,9 +434,11 @@ fn run(cli: Cli) -> Result<(), String> {
         },
         #[cfg(target_os = "linux")]
         Command::Packages { command } => match command {
-            PackageCommand::Install { file, instance, json } => {
-                package_install(&file, instance.as_deref(), json)?
-            }
+            PackageCommand::Install {
+                file,
+                instance,
+                json,
+            } => package_install(&file, instance.as_deref(), json)?
             PackageCommand::Verify {
                 manifest,
                 executable,
