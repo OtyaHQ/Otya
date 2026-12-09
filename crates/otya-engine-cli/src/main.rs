@@ -1151,7 +1151,10 @@ fn package_verify(
     json: bool,
 ) -> Result<(), String> {
     let manifest_file = File::open(manifest_path).map_err(|error| {
-        format!("cannot open signed package manifest {}: {error}", manifest_path.display())
+        format!(
+            "cannot open signed package manifest {}: {error}",
+            manifest_path.display()
+        )
     })?;
     let mut manifest_source = String::new();
     manifest_file
@@ -1162,14 +1165,20 @@ fn package_verify(
         return Err("signed package manifest exceeds the 64 KiB safety limit".to_owned());
     }
     let package: SignedModulePackage = toml::from_str(&manifest_source).map_err(|error| {
-        format!("signed package manifest {} is invalid: {error}", manifest_path.display())
+        format!(
+            "signed package manifest {} is invalid: {error}",
+            manifest_path.display()
+        )
     })?;
 
     let paths = discover_engine_paths_for(instance).map_err(|error| error.to_string())?;
     let trust = load_publisher_trust(&paths.config_dir)?;
     let ledger = load_install_ledger(&paths.config_dir)?;
     let executable = File::open(executable_path).map_err(|error| {
-        format!("cannot open module executable {}: {error}", executable_path.display())
+        format!(
+            "cannot open module executable {}: {error}",
+            executable_path.display()
+        )
     })?;
     let verified = verify_package(&package, executable, &trust, &ledger)
         .map_err(|error| format!("module package verification failed: {error}"))?;
