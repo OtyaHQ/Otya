@@ -24,6 +24,8 @@ Operator approvals must come from owner-controlled local configuration or an aut
 
 Implemented: typed manifests, independent host approval, persistent per-installation approvals, modules list/enable/disable/grant/revoke, private atomic policy updates, exact handler binding, per-module scopes, capability intersection, duplicate detection, atomic supervisor attachment and regression tests.
 
-Not yet implemented: signed package verification, versioned module installation/upgrades, out-of-process workers, WASI sandboxing, per-module resource budgets, dynamic third-party loading or module management APIs/Console UI.
+Implemented as an experimental foundation: bounded versioned IPC framing, HMAC launch challenge bound to module ID and manifest digest, one-in-flight request correlation and protocol validation in otya-engine-module-protocol. This is not yet connected to a process launcher.
 
-See [Module Operations](MODULE_OPERATIONS.md), [Local Supervisor](LOCAL_SUPERVISOR.md) and [Applications on Otya](APPLICATIONS_ON_OTYA.md).
+Not yet implemented: signed package verification, protected secret-descriptor handoff, third-party process launch, OS sandboxing, process/resource limits, enforced deadlines, versioned module installation/upgrades, WASI sandboxing, per-module resource budgets, dynamic third-party loading or module management APIs/Console UI.
+
+See [Module Process Boundary](MODULE_PROCESS_BOUNDARY.md), [Module Operations](MODULE_OPERATIONS.md), [Local Supervisor](LOCAL_SUPERVISOR.md) and [Applications on Otya](APPLICATIONS_ON_OTYA.md).
