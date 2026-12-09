@@ -70,6 +70,85 @@ pub enum ModuleMessage {
     },
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AuthenticateHostWire {
+    #[serde(rename = "type")]
+    kind: String,
+    challenge: AuthChallenge,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InvokeHostWire {
+    #[serde(rename = "type")]
+    kind: String,
+    request_id: u64,
+    operation: String,
+    deadline_unix_ms: u64,
+    payload: serde_json::Value,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShutdownHostWire {
+    #[serde(rename = "type")]
+    kind: String,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum HostWireMessage {
+    Authenticate(AuthenticateHostWire),
+    Invoke(InvokeHostWire),
+    Shutdown(ShutdownHostWire),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AuthenticatedModuleWire {
+    #[serde(rename = "type")]
+    kind: String,
+    protocol_version: u32,
+    proof: [u8; 32],
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HeartbeatModuleWire {
+    #[serde(rename = "type")]
+    kind: String,
+    request_id: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ResultModuleWire {
+    #[serde(rename = "type")]
+    kind: String,
+    request_id: u64,
+    result: serde_json::Value,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FailureModuleWire {
+    #[serde(rename = "type")]
+    kind: String,
+    request_id: u64,
+    code: String,
+    retryable: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ModuleWireMessage {
+    Authenticated(AuthenticatedModuleWire),
+    Heartbeat(HeartbeatModuleWire),
+    Result(ResultModuleWire),
+    Failure(FailureModuleWire),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum ModuleEvent {
     Authenticated,
@@ -377,7 +456,22 @@ pub fn write_host_message<W: Write>(
 }
 
 pub fn read_host_message<R: Read>(reader: &mut R) -> Result<HostMessage, ProtocolError> {
-    let message: HostMessage = read_frame(reader)?;
+    let wire: HostWireMessage = read_frame(reader)?;
+    let message = match wire {
+        HostWireMessage::Authenticate(wire) if wire.kind == "authenticate" => {
+            HostMessage::Authenticate {
+                challenge: wire.challenge,
+            }
+        }
+        HostWireMessage::Invoke(wire) if wire.kind == "invoke" => HostMessage::Invoke {
+            request_id: wire.request_id,
+            operation: wire.operation,
+            deadline_unix_ms: wire.deadline_unix_ms,
+            payload: wire.payload,
+        },
+        HostWireMessage::Shutdown(wire) if wire.kind == "shutdown" => HostMessage::Shutdown,
+        _ => return Err(ProtocolError::InvalidField("message_type_or_fields")),
+    };
     validate_host_message(&message)?;
     Ok(message)
 }
@@ -391,7 +485,30 @@ pub fn write_module_message<W: Write>(
 }
 
 pub fn read_module_message<R: Read>(reader: &mut R) -> Result<ModuleMessage, ProtocolError> {
-    let message: ModuleMessage = read_frame(reader)?;
+    let wire: ModuleWireMessage = read_frame(reader)?;
+    let message = match wire {
+        ModuleWireMessage::Authenticated(wire) if wire.kind == "authenticated" => {
+            ModuleMessage::Authenticated {
+                protocol_version: wire.protocol_version,
+                proof: wire.proof,
+            }
+        }
+        ModuleWireMessage::Heartbeat(wire) if wire.kind == "heartbeat" => {
+            ModuleMessage::Heartbeat {
+                request_id: wire.request_id,
+            }
+        }
+        ModuleWireMessage::Result(wire) if wire.kind == "result" => ModuleMessage::Result {
+            request_id: wire.request_id,
+            result: wire.result,
+        },
+        ModuleWireMessage::Failure(wire) if wire.kind == "failure" => ModuleMessage::Failure {
+            request_id: wire.request_id,
+            code: wire.code,
+            retryable: wire.retryable,
+        },
+        _ => return Err(ProtocolError::InvalidField("message_type_or_fields")),
+    };
     validate_module_message(&message)?;
     Ok(message)
 }
@@ -693,10 +810,6 @@ mod tests {
             ),
             Err(ProtocolError::RequestAlreadyInFlight)
         ));
-        assert!(matches!(
-            host.begin_invocation(REQUEST_ID + 2, "org.otya.tests.echo.delete", 101, payload),
-            Err(ProtocolError::UndeclaredOperation(_))
-        ));
     }
 
     #[test]
@@ -826,6 +939,15 @@ mod tests {
                 retryable: true,
             }
         );
+        assert!(matches!(
+            host.begin_invocation(
+                REQUEST_ID + 1,
+                "org.otya.tests.echo.delete",
+                101,
+                serde_json::Value::Null
+            ),
+            Err(ProtocolError::UndeclaredOperation(_))
+        ));
         assert!(matches!(
             host.begin_invocation(
                 REQUEST_ID,
