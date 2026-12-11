@@ -321,9 +321,7 @@ impl<'a> EventOutbox<'a> {
             }
         }
 
-        if let Some(existing) =
-            load_optional(transaction, &scope_key, envelope.id.as_str())?
-        {
+        if let Some(existing) = load_optional(transaction, &scope_key, envelope.id.as_str())? {
             if existing.envelope != envelope {
                 return Err(OutboxError::EventIdConflict);
             }
@@ -1230,10 +1228,7 @@ mod tests {
                 .is_none()
         );
         let mut verify = storage.begin().unwrap();
-        assert_eq!(
-            verify.get("opoint.sales", b"sale-rollback").unwrap(),
-            None
-        );
+        assert_eq!(verify.get("opoint.sales", b"sale-rollback").unwrap(), None);
         verify.commit().unwrap();
 
         let mut transaction = storage.begin().unwrap();
