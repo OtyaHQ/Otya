@@ -170,9 +170,9 @@ Every migration needs a parity checklist, staging evidence, backup, rollback pla
 
 ## 11. What is implemented versus planned
 
-The repository currently contains the Rust Engine workspace, initial application SDK, module and package contracts, an example app, a Cloudflare Worker adapter and an experimental `.ot` compiler/VM. The compiler currently supports its documented bootstrap subset, including typed Unit functions and parameters, scoped variables, conditionals and loops.
+The repository currently contains the Rust Engine workspace, initial application SDK, module and package contracts, an example app, a Cloudflare Worker adapter, an experimental `.ot` compiler/VM and the shared `otya-engine-contracts` crate. The shared crate defines versioned execution-context, capability, event, audit and service-error types; the SDK, module registry and supervisor share its capability validation. The compiler currently supports its documented bootstrap subset, including typed Unit functions and parameters, scoped variables, conditionals and loops.
 
-The complete operator console, production identity issuer, stable public APIs, full standard library, structured/generic `.ot` types, module/import resolution, hardened untrusted-code sandbox, provider catalogue and most shared business services are still future work. The current `.ot` bootstrap includes typed parameters, Unit and primitive value returns, expression calls, block scopes and control flow; it does not yet resolve real modules or invoke Engine capabilities. Product integrations are pilots and must not be described as production-complete without separate evidence.
+The complete operator console, production identity issuer and token verifier, durable event broker/outbox, end-to-end OEnd/OID product adapters, stable public APIs, full standard library, structured/generic `.ot` types, module/import resolution, hardened untrusted-code sandbox, provider catalogue and most shared business services are still future work. The current `.ot` bootstrap includes typed parameters, Unit and primitive value returns, expression calls, block scopes and control flow; it does not yet resolve real modules or invoke Engine capabilities. Product integrations are pilots and must not be described as production-complete without separate evidence.
 
 ## 12. Acceptance rule
 
