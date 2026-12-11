@@ -146,7 +146,9 @@ impl IdempotencyKey {
         if value.is_empty()
             || value.len() > MAX_IDEMPOTENCY_KEY_BYTES
             || !value.is_ascii()
-            || value.bytes().any(|byte| byte.is_ascii_control() || byte.is_ascii_whitespace())
+            || value
+                .bytes()
+                .any(|byte| byte.is_ascii_control() || byte.is_ascii_whitespace())
         {
             return Err(ContractError::InvalidIdentifier("idempotency key"));
         }
@@ -326,7 +328,9 @@ impl ExecutionContext {
         let mut seen = BTreeSet::new();
         for capability in &self.capabilities {
             if !seen.insert(capability) {
-                return Err(ContractError::DuplicateCapability(capability.as_str().to_owned()));
+                return Err(ContractError::DuplicateCapability(
+                    capability.as_str().to_owned(),
+                ));
             }
         }
         Ok(())
@@ -343,7 +347,9 @@ impl ExecutionContext {
         }
         for required in required_capabilities {
             if !self.capabilities.contains(required) {
-                return Err(ContractError::MissingCapability(required.as_str().to_owned()));
+                return Err(ContractError::MissingCapability(
+                    required.as_str().to_owned(),
+                ));
             }
         }
         Ok(())
@@ -481,19 +487,21 @@ impl AuditRecord {
         correlation_id: impl Into<String>,
         reason_code: Option<String>,
     ) -> Result<Self, ContractError> {
-        let reason_code = reason_code.map(|value| {
-            if value.is_empty()
-                || value.len() > MAX_AUDIT_REASON_BYTES
-                || !value.is_ascii()
-                || value
-                    .bytes()
-                    .any(|byte| byte.is_ascii_control() || byte.is_ascii_whitespace())
-            {
-                Err(ContractError::InvalidField("audit reason code"))
-            } else {
-                Ok(value)
-            }
-        }).transpose()?;
+        let reason_code = reason_code
+            .map(|value| {
+                if value.is_empty()
+                    || value.len() > MAX_AUDIT_REASON_BYTES
+                    || !value.is_ascii()
+                    || value
+                        .bytes()
+                        .any(|byte| byte.is_ascii_control() || byte.is_ascii_whitespace())
+                {
+                    Err(ContractError::InvalidField("audit reason code"))
+                } else {
+                    Ok(value)
+                }
+            })
+            .transpose()?;
         Ok(Self {
             record_version: AUDIT_RECORD_VERSION,
             id: EventId::new(id)?,
@@ -656,14 +664,16 @@ mod tests {
     fn execution_context_checks_audience_and_required_grants() {
         let context = execution_context();
         let expected = ComponentId::new("org.otya.opoint").unwrap();
-        assert!(context.validate_for(&expected, &[
-            CapabilityId::new("opoint.inventory.read").unwrap()
-        ]).is_ok());
+        assert!(
+            context
+                .validate_for(
+                    &expected,
+                    &[CapabilityId::new("opoint.inventory.read").unwrap()]
+                )
+                .is_ok()
+        );
         assert_eq!(
-            context.validate_for(
-                &ComponentId::new("org.otya.other").unwrap(),
-                &[]
-            ),
+            context.validate_for(&ComponentId::new("org.otya.other").unwrap(), &[]),
             Err(ContractError::AudienceMismatch)
         );
         assert!(matches!(
@@ -678,7 +688,9 @@ mod tests {
     #[test]
     fn deserialized_execution_context_rejects_duplicate_grants() {
         let mut context = execution_context();
-        context.capabilities.push(CapabilityId::new("opoint.sales.create").unwrap());
+        context
+            .capabilities
+            .push(CapabilityId::new("opoint.sales.create").unwrap());
         assert!(matches!(
             context.validate(),
             Err(ContractError::DuplicateCapability(_))
@@ -766,17 +778,18 @@ mod tests {
 
     #[test]
     fn service_error_rejects_control_characters_and_uses_versioned_codes() {
-        assert!(ServiceError::new(
-            "opoint.payment.unknown",
-            "Provider status is being checked.",
-            true,
-            "req-0004"
-        ).is_ok());
-        assert!(ServiceError::new(
-            "opoint.payment.unknown",
-            "safe\nnot safe",
-            true,
-            "req-0004"
-        ).is_err());
+        assert!(
+            ServiceError::new(
+                "opoint.payment.unknown",
+                "Provider status is being checked.",
+                true,
+                "req-0004"
+            )
+            .is_ok()
+        );
+        assert!(
+            ServiceError::new("opoint.payment.unknown", "safe\nnot safe", true, "req-0004")
+                .is_err()
+        );
     }
 }
