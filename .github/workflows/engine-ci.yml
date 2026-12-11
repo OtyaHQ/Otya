@@ -60,6 +60,11 @@ jobs:
           test "$function_output" = "$(printf 'Otya\n3\n150')"
           cargo run --quiet -p otya-engine-cli -- lang check examples/language/functions.ot
           cargo run --quiet -p otya-language -- --version
+          PROJECT_NAME="otya-language-ci-${GITHUB_RUN_ID}"
+          trap 'rm -rf "$PROJECT_NAME"' EXIT
+          cargo run --quiet -p otya-engine-cli -- lang new "$PROJECT_NAME"
+          scaffold_output="$(cargo run --quiet -p otya-engine-cli -- lang run "$PROJECT_NAME")"
+          test "$scaffold_output" = "Hello from Otya!"
 
       - name: CLI local diagnostics smoke tests
         run: |
