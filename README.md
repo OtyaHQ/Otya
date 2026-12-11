@@ -49,6 +49,8 @@ otya lang doctor
 
 This is part of the same `otya` command surface used for Engine operations. See [Otya Language 0.1](docs/OTYA_LANGUAGE_V0_1.md), the [basic example](examples/language/hello.ot), and the [typed-functions example](examples/language/functions.ot).
  
+Otya now has a shared, versioned cross-product contract library for capability IDs, trusted service context, event envelopes, audit records and safe service errors. The application SDK, module registry and worker supervisor use the same capability identifier rules. This is a contract foundation, not a live event broker or production identity verifier. See [Otya Platform Contracts v1](docs/OTYA_PLATFORM_CONTRACTS_V1.md).
+
 ## Applications and websites built on Otya
 
 Otya is the foundation developers build on, not one monolithic application. The experimental `otya-engine-sdk` introduces application manifests, API routes, host-supplied authentication context and capability checks. The example catalog application and its responsive website demonstrate how a separate frontend calls an Otya-powered API. The example is stateless demonstration data, not a production commerce system. See [Applications on Otya](docs/APPLICATIONS_ON_OTYA.md), [example catalog app](examples/catalog-app/README.md) and [Cloudflare Worker host adapter](platforms/cloudflare-worker/README.md).
@@ -142,6 +144,7 @@ Repository visibility does not by itself grant permission to reuse, redistribute
 ## Start here
 
 - [Unified Otya platform and ecosystem architecture](docs/OTYA_UNIFIED_PLATFORM_ARCHITECTURE.md)
+- [Otya Platform Contracts v1](docs/OTYA_PLATFORM_CONTRACTS_V1.md)
 - [Product and repository map](docs/OTYA_PRODUCT_REPOSITORY_MAP.md)
 - [Engine architecture](docs/ARCHITECTURE.md)
 - [Otya Language 0.1 and bootstrap compiler](docs/OTYA_LANGUAGE_V0_1.md)
