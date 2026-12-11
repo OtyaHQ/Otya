@@ -8,6 +8,10 @@ Otya is installed and operated independently by the person or organization choos
 
 The Rust core remains headless and portable, while the complete installation includes a local operator control plane and browser-based management console. An operator can use the UI without a terminal or use the CLI, SDK and APIs for development and automation. Workloads can run embedded, as local/server services, or through host adapters such as Cloudflare Workers. Otya is not a mandatory hosted SaaS or an Android/iOS app-store client. See [Private platform distribution](docs/PRIVATE_PLATFORM_DISTRIBUTION.md).
 
+Otya is the master product for the full ecosystem. **Otya Engine, the native `.ot` language, Console, shared modules and provider adapters are parts of one platform; OEnd, OID, OPoint, O, Omy Play, OWeb, OHub and OBackup are connected product domains using common contracts.** They do not become one giant executable or share databases and permissions implicitly.
+
+See the [Unified Otya Platform Architecture](docs/OTYA_UNIFIED_PLATFORM_ARCHITECTURE.md) for the product map, shared service boundaries, repository strategy and integration order. The current repository is the platform/Engine source of truth; product repositories can remain separate while they adopt the same versioned contracts.
+
 ## What the engine provides
 
 - A reusable Rust core with stable, versioned interfaces.
@@ -125,12 +129,12 @@ Repository visibility does not by itself grant permission to reuse, redistribute
 
 ## Start here
 
+- [Unified Otya platform and ecosystem architecture](docs/OTYA_UNIFIED_PLATFORM_ARCHITECTURE.md)
 - [Engine architecture](docs/ARCHITECTURE.md)
 - [Otya Language 0.1 and bootstrap compiler](docs/OTYA_LANGUAGE_V0_1.md)
 - [Otya brand and product identity](docs/BRAND_AND_PRODUCT_IDENTITY.md)
 - [Bring-your-own-infrastructure provider connections](docs/BYI_PROVIDER_CONNECTIONS.md)
-- [Otya brand and product identity](docs/BRAND_AND_PRODUCT_IDENTITY.md)
-- [Bring-your-own-infrastructure provider connections](docs/BYI_PROVIDER_CONNECTIONS.md)
+- [Otya ecosystem adoption plan](docs/ECOSYSTEM_ADOPTION_PLAN.md)
 - [Private platform distribution: identity, UI and integrated services](docs/PRIVATE_PLATFORM_DISTRIBUTION.md)
 - [Multi-project operator architecture](docs/MULTI_PROJECT_OPERATOR_ARCHITECTURE.md)
 - [Installable kit and packaging model](docs/INSTALLATION_KIT.md)
