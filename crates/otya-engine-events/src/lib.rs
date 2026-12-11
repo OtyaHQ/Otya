@@ -772,7 +772,7 @@ fn recover_expired_leases(
 mod sqlite_integration_tests {
     use std::{
         fs,
-        os::unix::fs::{PermissionsExt, symlink},
+        os::unix::fs::PermissionsExt,
         path::PathBuf,
         time::{SystemTime, UNIX_EPOCH},
     };
