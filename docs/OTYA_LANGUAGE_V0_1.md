@@ -58,15 +58,15 @@ Do not use this prototype for untrusted code, payment processing, production cus
 From the repository root:
 
 ```sh
-cargo run -p otya-language -- check examples/language/hello.ot
-cargo run -p otya-language -- run examples/language/hello.ot
-cargo run -p otya-language -- check examples/language/functions.ot
-cargo run -p otya-language -- run examples/language/functions.ot
-cargo run -p otya-language -- build examples/language/hello.ot
-cargo run -p otya-language -- run examples/language/.otya/build/hello.otbc
+cargo run -p otya-engine-cli -- lang check examples/language/hello.ot
+cargo run -p otya-engine-cli -- lang run examples/language/hello.ot
+cargo run -p otya-engine-cli -- lang check examples/language/functions.ot
+cargo run -p otya-engine-cli -- lang run examples/language/functions.ot
+cargo run -p otya-engine-cli -- lang build examples/language/hello.ot
+cargo run -p otya-engine-cli -- lang run examples/language/.otya/build/hello.otbc
 ```
 
-The compiler command is temporarily named `otya-lang` so it does not conflict with the existing Engine operator CLI named `otya`. The intention is to expose it later as a coordinated language/toolchain command under the unified Otya developer CLI.
+The primary language interface is now part of the unified Otya CLI: `otya lang new`, `otya lang check`, `otya lang build`, `otya lang run` and `otya lang doctor`. The standalone `otya-lang` binary remains as a compatibility alias during migration; new projects and documentation should use `otya lang`.
 
 ## Next language milestones
 
