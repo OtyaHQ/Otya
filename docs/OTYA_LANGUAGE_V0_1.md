@@ -26,7 +26,10 @@ The Rust compiler is a bootstrap implementation. Rust is not the language Otya u
 
 The current compiler is a small end-to-end proof that .ot source can be checked, compiled and executed locally. It currently supports:
 
-- A single parameterless `fn main()` entry point.
+- Multiple top-level functions, with one parameterless `fn main()` entry point.
+- User-defined functions with explicitly typed `I32` / `I64` / `Int`, `Text` / `String` and `Bool` parameters.
+- Direct function calls as statements, including forward calls and nested calls, with a separate local-variable frame per call.
+- `Unit` return semantics only: functions may use `return;` but do not return values yet.
 - Local `let` bindings and explicit mutable `let mut` bindings, with lexical block scopes and variable shadowing in nested blocks.
 - `if` / `else` conditional branches and `while` loops. Conditions must have type `Bool`.
 - Inferred types or the limited annotations `I32`, `I64`, `Int`, `Text`, `String` and `Bool`. Integer aliases currently use a signed 64-bit runtime representation.
@@ -35,7 +38,7 @@ The current compiler is a small end-to-end proof that .ot source can be checked,
 - Unary integer negation and boolean not.
 - UTF-8 text literals with basic escapes.
 - The built-in `io::println(...)` output operation.
-- `return` from `main`.
+- `return;` from any `Unit` function.
 - Control-flow-aware bytecode verification that checks jump targets, stack depth across branches, and unreachable instructions.
 - Bounded local execution with checked integer arithmetic.
 
@@ -43,7 +46,7 @@ The parser currently accepts optional `module` and `use` header statements, but 
 
 ## Not implemented yet
 
-The current subset does not implement user-defined functions, parameters, multiple linked modules, import resolution, structs, enums, generics, collections, async work, `break` / `continue`, a full error/result system, a stable package format, WebAssembly code generation, Engine capability calls or a production sandbox.
+The current subset does not implement value-returning functions, function calls inside expressions, multiple linked modules, import resolution, structs, enums, generics, collections, async work, `break` / `continue`, a full error/result system, a stable package format, WebAssembly code generation, Engine capability calls or a production sandbox.
 
 The `.otbc` file is an internal development bytecode format. It is not a stable public package format. Structural bytecode verification is not a security sandbox and does not make arbitrary code safe. The current VM is a local development runner and has no privileged host APIs beyond writing its program output.
 
@@ -64,9 +67,9 @@ The compiler command is temporarily named `otya-lang` so it does not conflict wi
 
 ## Next language milestones
 
-1. Add user-defined functions, typed parameters, return types and a tested call stack while retaining the current type-checking and control-flow guarantees.
+1. Add value-returning functions, function calls in expressions and complete return-path/type checking.
 2. Implement real module/import resolution and stable package metadata.
-3. Define primitive, collection, function, error and complete control-flow semantics before expanding syntax.
+3. Define primitive, collection, error and complete control-flow semantics before expanding syntax.
 4. Improve source spans and diagnostics so type and name errors point to the exact source location.
 5. Define the standard library as portable contracts; filesystem, network, identity, secrets and provider calls must go through Engine capabilities.
 6. Select and validate the portable execution target. The current `.otbc` format is only a bootstrap aid; WebAssembly/WASI and a versioned Otya VM must be evaluated against portability, debugging, performance and isolation requirements.
