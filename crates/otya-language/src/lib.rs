@@ -1594,7 +1594,7 @@ impl Bytecode {
                 Some(Type::Bool) => 'B',
             };
             output.push_str(&format!(
-                "FUNCTION {} {} {} {} {} {}\\n",
+                "FUNCTION {} {} {} {} {} {}\n",
                 encode_hex(function.name.as_bytes()),
                 function.entry,
                 function.end,
