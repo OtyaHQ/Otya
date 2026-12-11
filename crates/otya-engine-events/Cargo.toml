@@ -1,0 +1,16 @@
+[package]
+name = "otya-engine-events"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Durable, installation-scoped event outbox for Otya Engine"
+
+[dependencies]
+otya-engine-contracts = { path = "../otya-engine-contracts" }
+otya-engine-core = { path = "../otya-engine-core" }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+thiserror.workspace = true
