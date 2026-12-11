@@ -137,7 +137,7 @@ The intended experience is one coherent set of tools:
 - one diagnostics, audit, backup and recovery approach;
 - optional SDKs for Rust, TypeScript, Python, Dart and other host ecosystems.
 
-The current compiler command is `otya-lang` while the command surface is being developed; it must eventually be integrated under the coordinated Otya developer CLI without breaking the existing Engine operator commands.
+The `.ot` toolchain is now exposed under the coordinated `otya lang` command group inside the existing Engine CLI. The standalone `otya-lang` binary remains only as a compatibility alias while existing scripts migrate.
 
 ## 9. Repository and release strategy
 
