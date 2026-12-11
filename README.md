@@ -35,7 +35,7 @@ The engine does not silently create a central Otya service or send customer data
 
 Otya includes a native language and compiler as part of the same platform. The language is for building Otya applications, services, modules, automation and connected digital workflows; it is not intended to replace existing languages or force existing products to be rewritten. Rust remains the bootstrap implementation language, and Python, TypeScript, Dart and other ecosystems can integrate through SDKs and versioned APIs.
 
-The first Rust bootstrap compiler can check, build and run a deliberately small .ot subset. It is experimental: multiple functions, complete module resolution, the final runtime backend, Engine capability calls and a production sandbox are not yet implemented. See [Otya Language 0.1](docs/OTYA_LANGUAGE_V0_1.md) and the [executable language example](examples/language/hello.ot).
+The first Rust bootstrap compiler can check, build and run a deliberately small .ot subset. It is experimental: value-returning functions, complete module resolution, the final runtime backend, Engine capability calls and a production sandbox are not yet implemented. See [Otya Language 0.1](docs/OTYA_LANGUAGE_V0_1.md) and the [executable language example](examples/language/hello.ot).
  
 ## Applications and websites built on Otya
 
