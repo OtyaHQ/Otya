@@ -28,8 +28,9 @@ The current compiler is a small end-to-end proof that .ot source can be checked,
 
 - Multiple top-level functions, with one parameterless `fn main()` entry point.
 - User-defined functions with explicitly typed `I32` / `I64` / `Int`, `Text` / `String` and `Bool` parameters.
-- Direct function calls as statements, including forward calls and nested calls, with a separate local-variable frame per call.
-- `Unit` return semantics only: functions may use `return;` but do not return values yet.
+- Function calls as statements or expressions, including forward calls and nested calls, with a separate local-variable frame per call.
+- `Unit` functions and typed primitive return values (`I32` / `I64` / `Int`, `Text` / `String`, `Bool`).
+- Return-value and argument type checking, with all reachable paths required to return a matching value from non-`Unit` functions.
 - Local `let` bindings and explicit mutable `let mut` bindings, with lexical block scopes and variable shadowing in nested blocks.
 - `if` / `else` conditional branches and `while` loops. Conditions must have type `Bool`.
 - Inferred types or the limited annotations `I32`, `I64`, `Int`, `Text`, `String` and `Bool`. Integer aliases currently use a signed 64-bit runtime representation.
@@ -38,7 +39,7 @@ The current compiler is a small end-to-end proof that .ot source can be checked,
 - Unary integer negation and boolean not.
 - UTF-8 text literals with basic escapes.
 - The built-in `io::println(...)` output operation.
-- `return;` from any `Unit` function.
+- `return;` from `Unit` functions and `return expression;` from typed functions.
 - Control-flow-aware bytecode verification that checks jump targets, stack depth across branches, and unreachable instructions.
 - Bounded local execution with checked integer arithmetic.
 
@@ -46,9 +47,9 @@ The parser currently accepts optional `module` and `use` header statements, but 
 
 ## Not implemented yet
 
-The current subset does not implement value-returning functions, function calls inside expressions, multiple linked modules, import resolution, structs, enums, generics, collections, async work, `break` / `continue`, a full error/result system, a stable package format, WebAssembly code generation, Engine capability calls or a production sandbox.
+The current subset does not implement multiple linked modules, real import resolution, structs, enums, generics, collections, async work, `break` / `continue`, a full error/result system, a stable public package format, WebAssembly code generation, Engine capability calls or a production sandbox.
 
-The `.otbc` file is an internal development bytecode format. It is not a stable public package format. Structural bytecode verification is not a security sandbox and does not make arbitrary code safe. The current VM is a local development runner and has no privileged host APIs beyond writing its program output.
+The `.otbc` file uses the versioned `OTBC 3` internal development bytecode format. It is not a stable public package format. Structural bytecode verification is not a security sandbox and does not make arbitrary code safe. The current VM is a local development runner and has no privileged host APIs beyond writing its program output.
 
 Do not use this prototype for untrusted code, payment processing, production customer data or security-critical workloads.
 
@@ -59,6 +60,8 @@ From the repository root:
 ```sh
 cargo run -p otya-language -- check examples/language/hello.ot
 cargo run -p otya-language -- run examples/language/hello.ot
+cargo run -p otya-language -- check examples/language/functions.ot
+cargo run -p otya-language -- run examples/language/functions.ot
 cargo run -p otya-language -- build examples/language/hello.ot
 cargo run -p otya-language -- run examples/language/.otya/build/hello.otbc
 ```
@@ -67,9 +70,9 @@ The compiler command is temporarily named `otya-lang` so it does not conflict wi
 
 ## Next language milestones
 
-1. Add value-returning functions, function calls in expressions and complete return-path/type checking.
-2. Implement real module/import resolution and stable package metadata.
-3. Define primitive, collection, error and complete control-flow semantics before expanding syntax.
+1. Implement real module/import resolution, visibility rules and stable package metadata.
+2. Expand the type system to structured data, collections, error/result values and generics with explicit compatibility rules.
+3. Add a portable standard library and Engine capability bindings for storage, network, identity, files and provider APIs.
 4. Improve source spans and diagnostics so type and name errors point to the exact source location.
 5. Define the standard library as portable contracts; filesystem, network, identity, secrets and provider calls must go through Engine capabilities.
 6. Select and validate the portable execution target. The current `.otbc` format is only a bootstrap aid; WebAssembly/WASI and a versioned Otya VM must be evaluated against portability, debugging, performance and isolation requirements.
