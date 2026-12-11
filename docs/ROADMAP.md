@@ -81,7 +81,7 @@ Deliverables:
 - Contract compatibility and invalid-payload tests.
 - A staging OEnd adapter canary and consumer migration checklist; no production route or database changes.
 
-**Implemented foundation:** the Rust contract crate, SDK/module/supervisor capability integration, and unit tests. External product adapters, event delivery, durable outbox/broker, OID verification and production adoption remain outstanding.
+**Implemented foundation:** the Rust contract crate; shared SDK/module/supervisor capability validation; and the storage-backed `otya-engine-events` outbox. The outbox supports scoped idempotency, leases, retries, dead-letter redrive and same-transaction producer writes, with in-memory and SQLite durability/rollback tests. Network delivery, authenticated subscriber/worker lifecycle, OEnd/OID adapters and production adoption remain outstanding.
 
 Exit gate: a staging producer and consumer can exchange authenticated, versioned events with correlation/idempotency, reject unsupported versions and missing grants, and prove no cross-product database or privilege leakage.
 
