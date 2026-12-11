@@ -538,7 +538,7 @@ fn run_language_command(command: LanguageCommand) -> Result<(), String> {
             }
             let source_path = resolve_language_source(&input)?;
             let bytecode = compile_language_file(&source_path)?;
-            execute(&bytecode, &mut io::stdout().lock())
+            execute(&bytecode, &mut std::io::stdout().lock())
         }
         LanguageCommand::Doctor => {
             println!("Otya language toolchain");
