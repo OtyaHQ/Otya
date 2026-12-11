@@ -24,7 +24,8 @@ pub struct Diagnostic {
 }
 
 impl Diagnostic {
-    fn new(message: impl Into<String>, span: Span) -> Self {
+    /// Construct a diagnostic from a message and source span.
+    pub fn new(message: impl Into<String>, span: Span) -> Self {
         Self {
             message: message.into(),
             span,
