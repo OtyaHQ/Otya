@@ -1,0 +1,12 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/otya-syntax",
+    "crates/otya-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "LicenseRef-Otya-Proprietary"
+rust-version = "1.75"
