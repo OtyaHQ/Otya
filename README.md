@@ -94,6 +94,7 @@ This repository does not yet have an approved license and contributor agreement.
 ## Start here
 
 - [Platform boundaries and product invariants](docs/PLATFORM_BOUNDARIES.md)
+- [Unified ecosystem integration architecture](docs/ECOSYSTEM_INTEGRATION.md)
 - [Platform architecture](docs/ARCHITECTURE.md)
 - [Otya Language 0.1 draft](docs/LANGUAGE_V0_1.md)
 - [Bootstrap and self-hosting](docs/BOOTSTRAP_AND_SELF_HOSTING.md)
