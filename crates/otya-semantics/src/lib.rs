@@ -102,7 +102,7 @@ impl Checker {
             self.check_function(function);
         }
 
-        if let Some(main) = self.signatures.get("main") {
+        if let Some(main) = self.signatures.get("main").cloned() {
             if !main.parameters.is_empty() {
                 self.error(
                     "the entry function main must not take parameters in this target",
@@ -238,6 +238,9 @@ impl Checker {
             } => {
                 let annotation = value_type.as_ref().map(|path| self.resolve_type(path));
                 let inferred = self.check_expression(value, annotation.as_ref());
+                if let Some(expected) = annotation.as_ref() {
+                    self.expect_type(expected.clone(), inferred.clone(), value.span(), "binding value");
+                }
                 let final_type = annotation.unwrap_or(inferred);
                 self.insert_binding(
                     name.clone(),
@@ -716,6 +719,18 @@ mod tests {
             "fn value(flag: Bool) -> I32 { if flag { return 1; } else { return 2; } } fn main() {}"
         )
         .is_ok());
+    }
+
+    #[test]
+    fn rejects_type_mismatch_in_binding_annotation() {
+        let errors = checked("fn main() { let enabled: Bool = 1; }").unwrap_err();
+        assert!(errors.iter().any(|error| error.message.contains("binding value expects Bool")));
+    }
+
+    #[test]
+    fn rejects_type_mismatch_in_return_value() {
+        let errors = checked("fn answer() -> I32 { return true; } fn main() {}").unwrap_err();
+        assert!(errors.iter().any(|error| error.message.contains("return value expects I32")));
     }
 
     #[test]
