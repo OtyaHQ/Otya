@@ -804,6 +804,14 @@ impl Compiler {
                     "function exceeds the bootstrap local-variable limit",
                 ));
             }
+            for instruction in &mut compiler.instructions {
+                match instruction {
+                    Instruction::JumpIfFalse(target) | Instruction::Jump(target) => {
+                        *target += entry;
+                    }
+                    _ => {}
+                }
+            }
             let end = entry + compiler.instructions.len();
             functions.push(FunctionInfo {
                 name: function.name.clone(),
