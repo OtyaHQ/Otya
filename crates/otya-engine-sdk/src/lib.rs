@@ -7,6 +7,8 @@
 //! authenticates the incoming caller, constructs CallerContext, and converts
 //! the returned response to its transport protocol.
 
+use otya_engine_contracts::CapabilityId;
+
 /// Version of the application SDK/host contract.
 pub const APPLICATION_API_VERSION: u32 = 2;
 /// Maximum request body accepted by the in-process dispatcher (1 MiB).
@@ -129,7 +131,7 @@ impl ProjectExecutionContext {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CallerContext {
     subject: Option<String>,
-    granted_capabilities: Vec<String>,
+    granted_capabilities: Vec<CapabilityId>,
     project_context: Option<ProjectExecutionContext>,
 }
 
@@ -158,11 +160,10 @@ impl CallerContext {
         let mut grants = Vec::new();
         for capability in granted_capabilities {
             let capability = capability.into();
-            if !valid_capability(&capability) {
-                return Err(ApplicationError::InvalidCapability(capability));
-            }
-            if !grants.contains(&capability) {
-                grants.push(capability);
+            let parsed = CapabilityId::new(capability.clone())
+                .map_err(|_| ApplicationError::InvalidCapability(capability))?;
+            if !grants.contains(&parsed) {
+                grants.push(parsed);
             }
         }
 
@@ -236,7 +237,7 @@ impl CallerContext {
     pub fn has_capability(&self, capability: &str) -> bool {
         self.granted_capabilities
             .iter()
-            .any(|granted| granted == capability)
+            .any(|granted| granted.as_str() == capability)
     }
 }
 
@@ -603,19 +604,7 @@ fn valid_context_identifier(value: &str) -> bool {
 }
 
 fn valid_capability(value: &str) -> bool {
-    !value.is_empty()
-        && value.len() <= 96
-        && value.split('.').all(|part| {
-            !part.is_empty()
-                && part.as_bytes()[0].is_ascii_lowercase()
-                && part
-                    .as_bytes()
-                    .last()
-                    .is_some_and(u8::is_ascii_alphanumeric)
-                && part
-                    .bytes()
-                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
-        })
+    CapabilityId::new(value.to_owned()).is_ok()
 }
 
 fn valid_route_path(path: &str) -> bool {
