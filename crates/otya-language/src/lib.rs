@@ -5,7 +5,7 @@
 //! This crate implements only the documented bootstrap subset. Its bytecode
 //! verifier is structural validation, not a security sandbox.
 
-use std::{collections::HashMap, fmt, io::Write};
+use std::{collections::{HashMap, VecDeque}, fmt, io::Write};
 
 const BYTECODE_HEADER: &str = "OTBC 1";
 const MAX_SOURCE_BYTES: usize = 1_048_576;
@@ -54,6 +54,9 @@ enum TokenKind {
     Let,
     Mut,
     Return,
+    If,
+    Else,
+    While,
     True,
     False,
     LParen,
@@ -134,6 +137,9 @@ fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                 "let" => TokenKind::Let,
                 "mut" => TokenKind::Mut,
                 "return" => TokenKind::Return,
+                "if" => TokenKind::If,
+                "else" => TokenKind::Else,
+                "while" => TokenKind::While,
                 "true" => TokenKind::True,
                 "false" => TokenKind::False,
                 _ => TokenKind::Ident,
@@ -317,6 +323,15 @@ enum Statement {
     Print(Expr),
     Expression(Expr),
     Return(Option<Expr>),
+    If {
+        condition: Expr,
+        then_branch: Vec<Statement>,
+        else_branch: Option<Vec<Statement>>,
+    },
+    While {
+        condition: Expr,
+        body: Vec<Statement>,
+    },
 }
 
 struct Parser {
@@ -378,6 +393,25 @@ impl Parser {
     }
 
     fn statement(&mut self) -> Result<Statement, Diagnostic> {
+        if self.matches(TokenKind::If) {
+            let condition = self.expression(0)?;
+            let then_branch = self.block()?;
+            let else_branch = if self.matches(TokenKind::Else) {
+                Some(self.block()?)
+            } else {
+                None
+            };
+            return Ok(Statement::If {
+                condition,
+                then_branch,
+                else_branch,
+            });
+        }
+        if self.matches(TokenKind::While) {
+            let condition = self.expression(0)?;
+            let body = self.block()?;
+            return Ok(Statement::While { condition, body });
+        }
         if self.matches(TokenKind::Let) {
             let mutable = self.matches(TokenKind::Mut);
             let name = self
@@ -574,6 +608,8 @@ enum Instruction {
     GreaterEqual,
     Print,
     Pop,
+    JumpIfFalse(usize),
+    Jump(usize),
     Return,
     Halt,
 }
@@ -584,8 +620,9 @@ pub struct Bytecode {
     instructions: Vec<Instruction>,
 }
 
+
 struct Compiler {
-    variables: HashMap<String, Variable>,
+    scopes: Vec<HashMap<String, Variable>>,
     next_slot: u16,
     instructions: Vec<Instruction>,
 }
@@ -593,31 +630,23 @@ struct Compiler {
 impl Compiler {
     fn new() -> Self {
         Self {
-            variables: HashMap::new(),
+            scopes: vec![HashMap::new()],
             next_slot: 0,
             instructions: Vec::new(),
         }
     }
 
     fn compile(mut self, statements: Vec<Statement>) -> Result<Bytecode, Diagnostic> {
-        let mut returned = false;
-        for statement in statements {
-            let terminates = matches!(&statement, Statement::Return(_));
-            self.statement(statement)?;
-            if terminates {
-                returned = true;
-                break;
-            }
-            if self.instructions.len() > MAX_INSTRUCTIONS {
-                return Err(Diagnostic::new(
-                    1,
-                    1,
-                    "program exceeds the bootstrap instruction limit",
-                ));
-            }
-        }
+        let returned = self.compile_statements(&statements)?;
         if !returned {
             self.instructions.push(Instruction::Halt);
+        }
+        if self.instructions.len() > MAX_INSTRUCTIONS {
+            return Err(Diagnostic::new(
+                1,
+                1,
+                "program exceeds the bootstrap instruction limit",
+            ));
         }
         if self.next_slot > MAX_LOCAL_COUNT {
             return Err(Diagnostic::new(
@@ -632,7 +661,34 @@ impl Compiler {
         })
     }
 
-    fn statement(&mut self, statement: Statement) -> Result<(), Diagnostic> {
+    fn compile_statements(&mut self, statements: &[Statement]) -> Result<bool, Diagnostic> {
+        for statement in statements {
+            if self.statement(statement)? {
+                return Ok(true);
+            }
+            if self.instructions.len() > MAX_INSTRUCTIONS {
+                return Err(Diagnostic::new(
+                    1,
+                    1,
+                    "program exceeds the bootstrap instruction limit",
+                ));
+            }
+        }
+        Ok(false)
+    }
+
+    fn compile_scoped_block(&mut self, statements: &[Statement]) -> Result<bool, Diagnostic> {
+        self.scopes.push(HashMap::new());
+        let result = self.compile_statements(statements);
+        self.scopes.pop();
+        result
+    }
+
+    fn resolve_variable(&self, name: &str) -> Option<&Variable> {
+        self.scopes.iter().rev().find_map(|scope| scope.get(name))
+    }
+
+    fn statement(&mut self, statement: &Statement) -> Result<bool, Diagnostic> {
         match statement {
             Statement::Let {
                 name,
@@ -640,16 +696,16 @@ impl Compiler {
                 declared_type,
                 value,
             } => {
-                if self.variables.contains_key(&name) {
+                if self.scopes.last().expect("root scope exists").contains_key(name) {
                     return Err(Diagnostic::new(
                         1,
                         1,
-                        format!("variable '{}' is already declared in main", name),
+                        format!("variable '{}' is already declared in this scope", name),
                     ));
                 }
-                let actual_type = self.expression(&value)?;
+                let actual_type = self.expression(value)?;
                 if let Some(expected) = declared_type {
-                    if expected != actual_type {
+                    if *expected != actual_type {
                         return Err(Diagnostic::new(
                             1,
                             1,
@@ -665,20 +721,20 @@ impl Compiler {
                     .next_slot
                     .checked_add(1)
                     .ok_or_else(|| Diagnostic::new(1, 1, "too many local variables"))?;
-                self.variables.insert(
-                    name,
+                self.scopes.last_mut().expect("root scope exists").insert(
+                    name.clone(),
                     Variable {
                         slot,
                         ty: actual_type,
-                        mutable,
+                        mutable: *mutable,
                     },
                 );
                 self.instructions.push(Instruction::Store(slot));
+                Ok(false)
             }
             Statement::Assign { name, value } => {
                 let variable = *self
-                    .variables
-                    .get(&name)
+                    .resolve_variable(name)
                     .ok_or_else(|| Diagnostic::new(1, 1, format!("unknown variable '{}'", name)))?;
                 if !variable.mutable {
                     return Err(Diagnostic::new(
@@ -690,7 +746,7 @@ impl Compiler {
                         ),
                     ));
                 }
-                let actual_type = self.expression(&value)?;
+                let actual_type = self.expression(value)?;
                 if variable.ty != actual_type {
                     return Err(Diagnostic::new(
                         1,
@@ -702,24 +758,81 @@ impl Compiler {
                     ));
                 }
                 self.instructions.push(Instruction::Store(variable.slot));
+                Ok(false)
             }
             Statement::Print(value) => {
-                self.expression(&value)?;
+                self.expression(value)?;
                 self.instructions.push(Instruction::Print);
+                Ok(false)
             }
             Statement::Expression(value) => {
-                self.expression(&value)?;
+                self.expression(value)?;
                 self.instructions.push(Instruction::Pop);
+                Ok(false)
             }
             Statement::Return(value) => {
                 if let Some(expression) = value {
-                    self.expression(&expression)?;
+                    self.expression(expression)?;
                     self.instructions.push(Instruction::Pop);
                 }
                 self.instructions.push(Instruction::Return);
+                Ok(true)
+            }
+            Statement::If {
+                condition,
+                then_branch,
+                else_branch,
+            } => {
+                let condition_type = self.expression(condition)?;
+                if condition_type != Type::Bool {
+                    return Err(Diagnostic::new(1, 1, "if condition must be a Bool"));
+                }
+                let branch_instruction = self.instructions.len();
+                self.instructions.push(Instruction::JumpIfFalse(usize::MAX));
+                let then_returns = self.compile_scoped_block(then_branch)?;
+                match else_branch {
+                    Some(else_statements) => {
+                        let end_jump = if then_returns {
+                            None
+                        } else {
+                            let index = self.instructions.len();
+                            self.instructions.push(Instruction::Jump(usize::MAX));
+                            Some(index)
+                        };
+                        let else_start = self.instructions.len();
+                        self.instructions[branch_instruction] =
+                            Instruction::JumpIfFalse(else_start);
+                        let else_returns = self.compile_scoped_block(else_statements)?;
+                        let end = self.instructions.len();
+                        if let Some(index) = end_jump {
+                            self.instructions[index] = Instruction::Jump(end);
+                        }
+                        Ok(then_returns && else_returns)
+                    }
+                    None => {
+                        let end = self.instructions.len();
+                        self.instructions[branch_instruction] = Instruction::JumpIfFalse(end);
+                        Ok(false)
+                    }
+                }
+            }
+            Statement::While { condition, body } => {
+                let loop_start = self.instructions.len();
+                let condition_type = self.expression(condition)?;
+                if condition_type != Type::Bool {
+                    return Err(Diagnostic::new(1, 1, "while condition must be a Bool"));
+                }
+                let exit_jump = self.instructions.len();
+                self.instructions.push(Instruction::JumpIfFalse(usize::MAX));
+                let body_returns = self.compile_scoped_block(body)?;
+                if !body_returns {
+                    self.instructions.push(Instruction::Jump(loop_start));
+                }
+                let end = self.instructions.len();
+                self.instructions[exit_jump] = Instruction::JumpIfFalse(end);
+                Ok(false)
             }
         }
-        Ok(())
     }
 
     fn expression(&mut self, expression: &Expr) -> Result<Type, Diagnostic> {
@@ -738,8 +851,7 @@ impl Compiler {
             }
             Expr::Name(name) => {
                 let variable = *self
-                    .variables
-                    .get(name)
+                    .resolve_variable(name)
                     .ok_or_else(|| Diagnostic::new(1, 1, format!("unknown variable '{}'", name)))?;
                 self.instructions.push(Instruction::Load(variable.slot));
                 Ok(variable.ty)
@@ -872,28 +984,34 @@ fn verify_stack(depth: &mut usize, needed: usize, instruction: usize) -> Result<
 }
 
 impl Bytecode {
+
     pub fn verify(&self) -> Result<(), String> {
         if self.local_count > MAX_LOCAL_COUNT {
             return Err("bytecode local-variable count exceeds the runtime limit".to_string());
         }
-        if self.instructions.is_empty() || self.instructions.len() > MAX_INSTRUCTIONS {
+        let instruction_count = self.instructions.len();
+        if instruction_count == 0 || instruction_count > MAX_INSTRUCTIONS {
             return Err(
                 "bytecode instruction count is empty or exceeds the runtime limit".to_string(),
             );
         }
 
-        let mut depth = 0usize;
-        let mut terminated = false;
-        for (index, instruction) in self.instructions.iter().enumerate() {
-            if terminated {
-                return Err(format!(
-                    "instruction {} appears after a terminal instruction",
-                    index
-                ));
-            }
-            match instruction {
+        // Verify stack safety across every reachable control-flow path. A
+        // branch target must be valid and all paths joining at one instruction
+        // must agree on stack depth.
+        let mut depths = vec![None; instruction_count];
+        let mut queue = VecDeque::new();
+        depths[0] = Some(0usize);
+        queue.push_back(0usize);
+        let mut has_terminal = false;
+
+        while let Some(index) = queue.pop_front() {
+            let mut depth = depths[index].expect("queued instructions have a stack depth");
+            let mut successors = Vec::with_capacity(2);
+            match &self.instructions[index] {
                 Instruction::PushInt(_) | Instruction::PushText(_) | Instruction::PushBool(_) => {
                     depth += 1;
+                    successors.push(index + 1);
                 }
                 Instruction::Load(slot) => {
                     if *slot >= self.local_count {
@@ -903,6 +1021,7 @@ impl Bytecode {
                         ));
                     }
                     depth += 1;
+                    successors.push(index + 1);
                 }
                 Instruction::Store(slot) => {
                     if *slot >= self.local_count {
@@ -912,6 +1031,7 @@ impl Bytecode {
                         ));
                     }
                     verify_stack(&mut depth, 1, index)?;
+                    successors.push(index + 1);
                 }
                 Instruction::Add
                 | Instruction::Subtract
@@ -926,14 +1046,23 @@ impl Bytecode {
                 | Instruction::GreaterEqual => {
                     verify_stack(&mut depth, 2, index)?;
                     depth += 1;
+                    successors.push(index + 1);
                 }
                 Instruction::Negate | Instruction::Not => {
                     verify_stack(&mut depth, 1, index)?;
                     depth += 1;
+                    successors.push(index + 1);
                 }
                 Instruction::Print | Instruction::Pop => {
                     verify_stack(&mut depth, 1, index)?;
+                    successors.push(index + 1);
                 }
+                Instruction::JumpIfFalse(target) => {
+                    verify_stack(&mut depth, 1, index)?;
+                    successors.push(*target);
+                    successors.push(index + 1);
+                }
+                Instruction::Jump(target) => successors.push(*target),
                 Instruction::Return | Instruction::Halt => {
                     if depth != 0 {
                         return Err(format!(
@@ -941,18 +1070,45 @@ impl Bytecode {
                             index, depth
                         ));
                     }
-                    terminated = true;
+                    has_terminal = true;
                 }
             }
+
             if depth > MAX_STACK_DEPTH {
                 return Err(format!(
                     "bytecode stack exceeds the runtime limit at instruction {}",
                     index
                 ));
             }
+
+            for successor in successors {
+                if successor >= instruction_count {
+                    return Err(format!(
+                        "control flow from instruction {} targets invalid instruction {}",
+                        index, successor
+                    ));
+                }
+                match depths[successor] {
+                    Some(existing) if existing != depth => {
+                        return Err(format!(
+                            "inconsistent stack depth at instruction {}: {} and {}",
+                            successor, existing, depth
+                        ));
+                    }
+                    Some(_) => {}
+                    None => {
+                        depths[successor] = Some(depth);
+                        queue.push_back(successor);
+                    }
+                }
+            }
         }
-        if !terminated {
-            return Err("bytecode has no terminal HALT or RETURN instruction".to_string());
+
+        if !has_terminal {
+            return Err("bytecode has no reachable terminal HALT or RETURN instruction".to_string());
+        }
+        if depths.iter().any(Option::is_none) {
+            return Err("bytecode contains unreachable instructions".to_string());
         }
         Ok(())
     }
@@ -981,6 +1137,8 @@ impl Bytecode {
                 Instruction::GreaterEqual => "GE".to_string(),
                 Instruction::Print => "PRINT".to_string(),
                 Instruction::Pop => "POP".to_string(),
+                Instruction::JumpIfFalse(target) => format!("JUMP_IF_FALSE {}", target),
+                Instruction::Jump(target) => format!("JUMP {}", target),
                 Instruction::Return => "RETURN".to_string(),
                 Instruction::Halt => "HALT".to_string(),
             };
@@ -1061,6 +1219,12 @@ impl Bytecode {
                     "GE" => Instruction::GreaterEqual,
                     "PRINT" => Instruction::Print,
                     "POP" => Instruction::Pop,
+                    "JUMP_IF_FALSE" => Instruction::JumpIfFalse(argument.parse().map_err(|_| {
+                        format!("invalid JUMP_IF_FALSE at bytecode line {}", bytecode_line)
+                    })?),
+                    "JUMP" => Instruction::Jump(argument.parse().map_err(|_| {
+                        format!("invalid JUMP at bytecode line {}", bytecode_line)
+                    })?),
                     "RETURN" => Instruction::Return,
                     "HALT" => Instruction::Halt,
                     _ => {
@@ -1131,11 +1295,15 @@ fn pop_int(stack: &mut Vec<Value>) -> Result<i64, String> {
     }
 }
 
+
 pub fn execute<W: Write>(bytecode: &Bytecode, output: &mut W) -> Result<(), String> {
     bytecode.verify()?;
     let mut stack: Vec<Value> = Vec::new();
     let mut locals: Vec<Option<Value>> = vec![None; bytecode.local_count as usize];
-    for instruction in &bytecode.instructions {
+    let mut instruction_pointer = 0usize;
+
+    while instruction_pointer < bytecode.instructions.len() {
+        let instruction = &bytecode.instructions[instruction_pointer];
         match instruction {
             Instruction::PushInt(value) => stack.push(Value::Int(*value)),
             Instruction::PushText(value) => stack.push(Value::Text(value.clone())),
@@ -1158,34 +1326,34 @@ pub fn execute<W: Write>(bytecode: &Bytecode, output: &mut W) -> Result<(), Stri
                 *destination = Some(value);
             }
             Instruction::Add => {
-                let r = pop_int(&mut stack)?;
-                let l = pop_int(&mut stack)?;
+                let right = pop_int(&mut stack)?;
+                let left = pop_int(&mut stack)?;
                 stack.push(Value::Int(
-                    l.checked_add(r)
+                    left.checked_add(right)
                         .ok_or_else(|| "integer overflow in '+'".to_string())?,
                 ));
             }
             Instruction::Subtract => {
-                let r = pop_int(&mut stack)?;
-                let l = pop_int(&mut stack)?;
+                let right = pop_int(&mut stack)?;
+                let left = pop_int(&mut stack)?;
                 stack.push(Value::Int(
-                    l.checked_sub(r)
+                    left.checked_sub(right)
                         .ok_or_else(|| "integer overflow in '-'".to_string())?,
                 ));
             }
             Instruction::Multiply => {
-                let r = pop_int(&mut stack)?;
-                let l = pop_int(&mut stack)?;
+                let right = pop_int(&mut stack)?;
+                let left = pop_int(&mut stack)?;
                 stack.push(Value::Int(
-                    l.checked_mul(r)
+                    left.checked_mul(right)
                         .ok_or_else(|| "integer overflow in '*'".to_string())?,
                 ));
             }
             Instruction::Divide => {
-                let r = pop_int(&mut stack)?;
-                let l = pop_int(&mut stack)?;
-                let result = l.checked_div(r).ok_or_else(|| {
-                    if r == 0 {
+                let right = pop_int(&mut stack)?;
+                let left = pop_int(&mut stack)?;
+                let result = left.checked_div(right).ok_or_else(|| {
+                    if right == 0 {
                         "division by zero".to_string()
                     } else {
                         "integer overflow in '/'".to_string()
@@ -1194,10 +1362,10 @@ pub fn execute<W: Write>(bytecode: &Bytecode, output: &mut W) -> Result<(), Stri
                 stack.push(Value::Int(result));
             }
             Instruction::Remainder => {
-                let r = pop_int(&mut stack)?;
-                let l = pop_int(&mut stack)?;
-                let result = l.checked_rem(r).ok_or_else(|| {
-                    if r == 0 {
+                let right = pop_int(&mut stack)?;
+                let left = pop_int(&mut stack)?;
+                let result = left.checked_rem(right).ok_or_else(|| {
+                    if right == 0 {
                         "remainder by zero".to_string()
                     } else {
                         "integer overflow in '%'".to_string()
@@ -1253,10 +1421,23 @@ pub fn execute<W: Write>(bytecode: &Bytecode, output: &mut W) -> Result<(), Stri
             Instruction::Pop => {
                 pop_value(&mut stack)?;
             }
+            Instruction::JumpIfFalse(target) => match pop_value(&mut stack)? {
+                Value::Bool(false) => {
+                    instruction_pointer = *target;
+                    continue;
+                }
+                Value::Bool(true) => {}
+                _ => return Err("runtime type mismatch: branch condition must be boolean".to_string()),
+            },
+            Instruction::Jump(target) => {
+                instruction_pointer = *target;
+                continue;
+            }
             Instruction::Return | Instruction::Halt => return Ok(()),
         }
+        instruction_pointer += 1;
     }
-    Ok(())
+    Err("execution reached the end of bytecode without HALT or RETURN".to_string())
 }
 
 #[cfg(test)]
@@ -1401,6 +1582,62 @@ mod tests {
         };
         let error = bytecode.verify().unwrap_err();
         assert!(error.contains("leaves 1 value"));
+    }
+
+    #[test]
+    fn supports_if_else_and_while_control_flow() {
+        let source = r#"
+            use std::io;
+            fn main() {
+                let mut count: I32 = 0;
+                while count < 3 {
+                    if count == 1 {
+                        io::println("one");
+                    } else {
+                        io::println(count);
+                    }
+                    count = count + 1;
+                }
+            }
+        "#;
+        assert_eq!(run_source(source).unwrap(), "0\none\n2\n");
+    }
+
+    #[test]
+    fn scopes_variables_to_their_blocks() {
+        let source = r#"
+            use std::io;
+            fn main() {
+                let value = 10;
+                if value == 10 {
+                    let value = 20;
+                    io::println(value);
+                }
+                io::println(value);
+            }
+        "#;
+        assert_eq!(run_source(source).unwrap(), "20\n10\n");
+    }
+
+    #[test]
+    fn rejects_non_boolean_control_flow_conditions() {
+        let if_error = compile_source("fn main() { if 1 { } }")
+            .unwrap_err()
+            .to_string();
+        assert!(if_error.contains("if condition must be a Bool"));
+        let while_error = compile_source("fn main() { while 1 { } }")
+            .unwrap_err()
+            .to_string();
+        assert!(while_error.contains("while condition must be a Bool"));
+    }
+
+    #[test]
+    fn rejects_invalid_jump_targets_before_execution() {
+        let bytecode = Bytecode {
+            local_count: 0,
+            instructions: vec![Instruction::Jump(10), Instruction::Halt],
+        };
+        assert!(bytecode.verify().unwrap_err().contains("invalid instruction"));
     }
 
     #[test]
