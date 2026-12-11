@@ -53,7 +53,7 @@ fn create_project(name: &str) -> Result<(), String> {
         "module main;\n\nuse std::io;\n\nfn main() {\n    io::println(\"Hello from Otya!\");\n}\n",
     ).map_err(|error| format!("cannot write src/main.ot: {}", error))?;
     println!("Created Otya project '{}'.", name);
-    println!("Next: cd {} && otya check", name);
+    println!("Next: cd {} && otya-lang check", name);
     Ok(())
 }
 
@@ -70,7 +70,7 @@ fn run_cli() -> Result<(), String> {
         print_usage(); return Ok(());
     }
     if arguments[0] == "--version" || arguments[0] == "-V" {
-        println!("otya {}", VERSION); return Ok(());
+        println!("otya-lang {}", VERSION); return Ok(());
     }
     match arguments[0].as_str() {
         "new" => {
