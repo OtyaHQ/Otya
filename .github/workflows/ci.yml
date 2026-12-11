@@ -33,3 +33,6 @@ jobs:
 
       - name: Run workspace tests
         run: cargo test --workspace
+
+      - name: Check the documented Otya example
+        run: cargo run --package otya -- check examples/hello.ot
