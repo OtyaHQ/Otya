@@ -82,7 +82,7 @@ Rules:
 - Payloads are bounded to 256 KiB in this first contract and must not include passwords, access tokens, API keys, payment PINs or private signing material.
 - PII and sensitive business fields require an explicit product-specific data classification and minimum-necessary payload.
 
-The envelope does not provide a broker, durable outbox, webhook delivery or retry guarantee. Those are transport implementations to be added behind the contract.
+The envelope itself does not provide network transport or webhook delivery. The Engine now implements a storage-backed outbox in `otya-engine-events` that persists the envelope and its delivery indexes, supports idempotency/leases/retries/dead-letter redrive, and allows `publish_in` to share the producer's storage transaction. It provides at-least-once queue semantics; the transport, authenticated subscriber adapters and delivery worker lifecycle remain host responsibilities. See [Otya Durable Event Outbox](OTYA_DURABLE_EVENT_OUTBOX.md).
 
 ## Audit record
 
@@ -97,8 +97,8 @@ Use it to make cross-service operations traceable without copying full business 
 ## Adoption order
 
 1. Use shared `CapabilityId` in new Engine SDK, module and supervisor code. This is already integrated.
-2. Add the shared event envelope to an isolated OEnd staging canary, without routing production traffic.
-3. Add event ID, correlation and idempotency propagation through one non-financial event such as product release metadata or health status.
+2. Connect an authenticated delivery worker and subscriber transport to the durable outbox.
+3. Add an isolated OEnd staging canary for one non-financial event, using event ID, correlation and idempotency end to end without routing production traffic.
 4. Add common audit references for one staging action while OPoint continues to own its ledger and audit authority.
 5. Add OID/service context only after the current deployed authentication and membership checks are mapped to the contract.
 6. Publish an external SDK/API version only after compatibility tests, security review and consumer migration evidence exist.
@@ -107,7 +107,7 @@ Every rollout is additive: contract mismatch fails closed, product databases sta
 
 ## Tests and acceptance
 
-The shared contract crate tests identifier validation, serde validation, capability deduplication, execution-context audience/grant checks, bounded event payloads, event round-trips, audit validation and safe error messages. Workspace CI also tests the SDK, module registry and supervisor against the shared capability type.
+The shared contract crate tests identifier validation, serde validation, capability deduplication, execution-context audience/grant checks, bounded event payloads, event round-trips, audit validation and safe error messages. The durable event outbox has separate tests for idempotency, exact scope isolation, leases, retries, dead-letter redrive, atomic producer writes, SQLite reopen and rollback. Workspace CI also tests the SDK, module registry and supervisor against the shared capability type.
 
 A contract is ready for cross-product adoption only after:
 - producers and consumers agree on a version;
