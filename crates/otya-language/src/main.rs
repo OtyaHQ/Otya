@@ -59,7 +59,7 @@ fn create_project(name: &str) -> Result<(), String> {
 
 fn print_usage() {
     println!(
-        "Otya {} — bootstrap compiler\n\nUSAGE:\n  otya new <name>\n  otya check [file.ot|project-directory]\n  otya build [file.ot|project-directory]\n  otya run [file.ot|file.otbc|project-directory]\n  otya doctor\n  otya --version\n\nThe current compiler supports one fn main(), variables, integer arithmetic,\nbooleans, text, comparisons, and io::println. Unsupported syntax is rejected.",
+        "Otya {} — bootstrap compiler\n\nUSAGE:\n  otya-lang new <name>\n  otya-lang check [file.ot|project-directory]\n  otya-lang build [file.ot|project-directory]\n  otya-lang run [file.ot|file.otbc|project-directory]\n  otya-lang doctor\n  otya-lang --version\n\nThe current compiler supports one fn main(), variables, integer arithmetic,\nbooleans, text, comparisons, and io::println. Unsupported syntax is rejected.",
         VERSION
     );
 }
@@ -74,11 +74,11 @@ fn run_cli() -> Result<(), String> {
     }
     match arguments[0].as_str() {
         "new" => {
-            if arguments.len() != 2 { return Err("usage: otya new <name>".to_string()); }
+            if arguments.len() != 2 { return Err("usage: otya-lang new <name>".to_string()); }
             create_project(&arguments[1])
         }
         "doctor" => {
-            if arguments.len() != 1 { return Err("usage: otya doctor".to_string()); }
+            if arguments.len() != 1 { return Err("usage: otya-lang doctor".to_string()); }
             println!("Otya CLI: {}", VERSION);
             println!("Host: {}-{}", env::consts::OS, env::consts::ARCH);
             println!("Compiler: Rust bootstrap");
@@ -114,13 +114,13 @@ fn run_cli() -> Result<(), String> {
                 _ => unreachable!(),
             }
         }
-        other => Err(format!("unknown command '{}'; run 'otya --help'", other)),
+        other => Err(format!("unknown command '{}'; run 'otya-lang --help'", other)),
     }
 }
 
 fn main() {
     if let Err(error) = run_cli() {
-        eprintln!("otya: {}", error);
+        eprintln!("otya-lang: {}", error);
         process::exit(1);
     }
 }
