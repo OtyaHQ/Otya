@@ -27,7 +27,8 @@ The Rust compiler is a bootstrap implementation. Rust is not the language Otya u
 The current compiler is a small end-to-end proof that .ot source can be checked, compiled and executed locally. It currently supports:
 
 - A single parameterless `fn main()` entry point.
-- Local `let` bindings and explicit mutable `let mut` bindings.
+- Local `let` bindings and explicit mutable `let mut` bindings, with lexical block scopes and variable shadowing in nested blocks.
+- `if` / `else` conditional branches and `while` loops. Conditions must have type `Bool`.
 - Inferred types or the limited annotations `I32`, `I64`, `Int`, `Text`, `String` and `Bool`. Integer aliases currently use a signed 64-bit runtime representation.
 - Integer arithmetic: `+`, `-`, `*`, `/` and `%`.
 - Comparisons: `==`, `!=`, `<`, `<=`, `>` and `>=`.
@@ -35,13 +36,14 @@ The current compiler is a small end-to-end proof that .ot source can be checked,
 - UTF-8 text literals with basic escapes.
 - The built-in `io::println(...)` output operation.
 - `return` from `main`.
-- A structural bytecode verifier and bounded local execution.
+- Control-flow-aware bytecode verification that checks jump targets, stack depth across branches, and unreachable instructions.
+- Bounded local execution with checked integer arithmetic.
 
 The parser currently accepts optional `module` and `use` header statements, but does not resolve or link imported modules. `io::println` is a compiler-recognised built-in, not proof that a full standard-library or module system exists.
 
 ## Not implemented yet
 
-The current subset does not implement user-defined functions, parameters, multiple linked modules, import resolution, structs, enums, generics, collections, async work, loops, conditional control flow, a full error/result system, a stable package format, WebAssembly code generation, Engine capability calls or a production sandbox.
+The current subset does not implement user-defined functions, parameters, multiple linked modules, import resolution, structs, enums, generics, collections, async work, `break` / `continue`, a full error/result system, a stable package format, WebAssembly code generation, Engine capability calls or a production sandbox.
 
 The `.otbc` file is an internal development bytecode format. It is not a stable public package format. Structural bytecode verification is not a security sandbox and does not make arbitrary code safe. The current VM is a local development runner and has no privileged host APIs beyond writing its program output.
 
@@ -62,9 +64,9 @@ The compiler command is temporarily named `otya-lang` so it does not conflict wi
 
 ## Next language milestones
 
-1. Move from the single-entry-point subset to a tested AST, symbol table, scopes and multi-function compilation.
+1. Add user-defined functions, typed parameters, return types and a tested call stack while retaining the current type-checking and control-flow guarantees.
 2. Implement real module/import resolution and stable package metadata.
-3. Specify and test the complete primitive, collection, function, error and control-flow semantics before expanding syntax.
+3. Define primitive, collection, function, error and complete control-flow semantics before expanding syntax.
 4. Improve source spans and diagnostics so type and name errors point to the exact source location.
 5. Define the standard library as portable contracts; filesystem, network, identity, secrets and provider calls must go through Engine capabilities.
 6. Select and validate the portable execution target. The current `.otbc` format is only a bootstrap aid; WebAssembly/WASI and a versioned Otya VM must be evaluated against portability, debugging, performance and isolation requirements.
