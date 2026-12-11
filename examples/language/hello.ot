@@ -1,0 +1,10 @@
+module hello;
+
+use std::io;
+
+fn main() {
+    let subtotal: I32 = 1250;
+    let tax: I32 = 100;
+    let total: I32 = subtotal + tax;
+    io::println(total);
+}
