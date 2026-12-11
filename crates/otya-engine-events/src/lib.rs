@@ -272,8 +272,26 @@ impl<'a> EventOutbox<'a> {
     /// Persist an event and its indexes atomically. Repeating an event ID or
     /// scoped idempotency key returns the original record when its meaning is
     /// unchanged. Reusing either key for different content is rejected.
+    /// Persist an event using the Engine's storage transaction.
     pub fn publish(
         &self,
+        envelope: EventEnvelope,
+        now_ms: u64,
+        max_attempts: u32,
+    ) -> Result<PublishOutcome, OutboxError> {
+        let mut transaction = self.storage.begin()?;
+        let outcome = Self::publish_in(&mut *transaction, envelope, now_ms, max_attempts)?;
+        transaction.commit()?;
+        Ok(outcome)
+    }
+
+    /// Add an event to an existing storage transaction.
+    ///
+    /// Producers should use this method when their business record is being
+    /// written through the same `StorageTransaction`. The business change,
+    /// event record and indexes then commit or roll back together.
+    pub fn publish_in(
+        transaction: &mut dyn StorageTransaction,
         envelope: EventEnvelope,
         now_ms: u64,
         max_attempts: u32,
@@ -284,37 +302,33 @@ impl<'a> EventOutbox<'a> {
         }
         let scope = EventScope::from_envelope(&envelope);
         let scope_key = scope.storage_key();
-        let mut transaction = self.storage.begin()?;
 
         if let Some(idempotency_key) = &envelope.idempotency_key {
             let key = idempotency_storage_key(&scope_key, idempotency_key);
             if let Some(existing_id) = transaction.get(STORAGE_NAMESPACE, &key)? {
                 let existing_id =
                     String::from_utf8(existing_id).map_err(|_| OutboxError::CorruptRecord)?;
-                let existing = load_required(&mut *transaction, &scope_key, &existing_id)?;
+                let existing = load_required(transaction, &scope_key, &existing_id)?;
                 if existing.envelope.idempotency_key.as_ref() != Some(idempotency_key)
                     || !same_event_intent(&existing.envelope, &envelope)
                 {
                     return Err(OutboxError::IdempotencyConflict);
                 }
-                let event = snapshot(&existing);
-                transaction.commit()?;
                 return Ok(PublishOutcome {
-                    event,
+                    event: snapshot(&existing),
                     inserted: false,
                 });
             }
         }
 
-        if let Some(existing) = load_optional(&mut *transaction, &scope_key, envelope.id.as_str())?
+        if let Some(existing) =
+            load_optional(transaction, &scope_key, envelope.id.as_str())?
         {
             if existing.envelope != envelope {
                 return Err(OutboxError::EventIdConflict);
             }
-            let event = snapshot(&existing);
-            transaction.commit()?;
             return Ok(PublishOutcome {
-                event,
+                event: snapshot(&existing),
                 inserted: false,
             });
         }
@@ -333,7 +347,7 @@ impl<'a> EventOutbox<'a> {
             last_error: None,
         };
 
-        put_record(&mut *transaction, &record)?;
+        put_record(transaction, &record)?;
         if let Some(idempotency_key) = &record.envelope.idempotency_key {
             transaction.put(
                 STORAGE_NAMESPACE,
@@ -346,10 +360,9 @@ impl<'a> EventOutbox<'a> {
             &ready_storage_key(&scope_key, now_ms, record.envelope.id.as_str()),
             b"1",
         )?;
-        let event = snapshot(&record);
-        transaction.commit()?;
+
         Ok(PublishOutcome {
-            event,
+            event: snapshot(&record),
             inserted: true,
         })
     }
@@ -1182,6 +1195,77 @@ mod tests {
         assert_eq!(redriven.status(), DeliveryStatus::Pending);
         assert_eq!(redriven.attempts(), 0);
         assert_eq!(redriven.last_error(), None);
+    }
+
+    #[test]
+    fn event_and_business_write_commit_or_roll_back_together() {
+        let storage = MemoryStore::default();
+        let outbox = EventOutbox::new(&storage);
+
+        {
+            let mut transaction = storage.begin().unwrap();
+            transaction
+                .put("opoint.sales", b"sale-rollback", b"created")
+                .unwrap();
+            EventOutbox::publish_in(
+                &mut *transaction,
+                event(
+                    "evt-rollback",
+                    ProjectEnvironment::Production,
+                    None,
+                    json!({"sale_id":"sale-rollback"}),
+                ),
+                100,
+                3,
+            )
+            .unwrap();
+            // Drop without commit: the business record and event both roll back.
+        }
+
+        let scope = scope(ProjectEnvironment::Production);
+        assert!(
+            outbox
+                .get(&scope, &EventId::new("evt-rollback").unwrap())
+                .unwrap()
+                .is_none()
+        );
+        let mut verify = storage.begin().unwrap();
+        assert_eq!(
+            verify.get("opoint.sales", b"sale-rollback").unwrap(),
+            None
+        );
+        verify.commit().unwrap();
+
+        let mut transaction = storage.begin().unwrap();
+        transaction
+            .put("opoint.sales", b"sale-commit", b"created")
+            .unwrap();
+        EventOutbox::publish_in(
+            &mut *transaction,
+            event(
+                "evt-commit",
+                ProjectEnvironment::Production,
+                None,
+                json!({"sale_id":"sale-commit"}),
+            ),
+            200,
+            3,
+        )
+        .unwrap();
+        transaction.commit().unwrap();
+
+        assert!(
+            outbox
+                .get(&scope, &EventId::new("evt-commit").unwrap())
+                .unwrap()
+                .is_some()
+        );
+        let mut verify = storage.begin().unwrap();
+        assert_eq!(
+            verify.get("opoint.sales", b"sale-commit").unwrap(),
+            Some(b"created".to_vec())
+        );
+        verify.commit().unwrap();
     }
 
     #[test]
