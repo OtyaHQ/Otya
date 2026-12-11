@@ -774,7 +774,6 @@ mod tests {
     };
 
     use super::*;
-    use otya_engine_contracts::CapabilityId;
     use otya_engine_core::{
         MAX_STORAGE_SCAN_LIMIT, StorageEntry, StorageError, StorageTransaction,
     };
