@@ -81,7 +81,7 @@ fn create_project(name: &str) -> Result<(), String> {
 
 fn print_usage() {
     println!(
-        "Otya {} — bootstrap compiler\n\nUSAGE:\n  otya-lang new <name>\n  otya-lang check [file.ot|project-directory]\n  otya-lang build [file.ot|project-directory]\n  otya-lang run [file.ot|file.otbc|project-directory]\n  otya-lang doctor\n  otya-lang --version\n\nThe compiler supports fn main(), typed Unit functions, scoped variables, if/else, while,\ninteger arithmetic, booleans, text, comparisons, and io::println. Unsupported syntax is rejected.",
+        "Otya {} — bootstrap compiler\n\nUSAGE:\n  otya-lang new <name>\n  otya-lang check [file.ot|project-directory]\n  otya-lang build [file.ot|project-directory]\n  otya-lang run [file.ot|file.otbc|project-directory]\n  otya-lang doctor\n  otya-lang --version\n\nThe compiler supports fn main(), typed functions and returns, scoped variables, if/else, while,\ninteger arithmetic, booleans, text, comparisons, and io::println. Unsupported syntax is rejected.",
         VERSION
     );
 }
