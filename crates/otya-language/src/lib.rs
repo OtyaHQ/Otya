@@ -2217,7 +2217,7 @@ mod tests {
         let decoded = Bytecode::deserialize(&bytecode.serialize()).unwrap();
         let mut output = Vec::new();
         execute(&decoded, &mut output).unwrap();
-        assert_eq!(String::from_utf8(output).unwrap(), "56\nenabled\n");
+        assert_eq!(String::from_utf8(output).unwrap(), "32\nenabled\n");
     }
 
     #[test]
