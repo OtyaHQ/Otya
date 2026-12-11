@@ -3,6 +3,8 @@
 **Status:** first integration pilots prepared; production adoption is not complete.  
 **Reviewed:** 2026-11-28.
 
+The [Unified Otya Platform Architecture](OTYA_UNIFIED_PLATFORM_ARCHITECTURE.md) is the canonical product map. This adoption plan applies that architecture to the existing products and defines the safe integration sequence; it does not authorise merging product data stores or changing production routes.
+
 Otya Engine should power shared runtime capabilities underneath Otya applications and websites. It must not absorb product ownership, product-specific authorization, data authority or legal/business rules. It may provide an installation-owned identity issuer, shared authentication foundation, operator console and reusable UI kit. First-party products must consume the same public SDK and host contracts as an unrelated independent operator; the [Independent Operator Guide](INDEPENDENT_OPERATOR_GUIDE.md) documents that model and the audited resource-retirement decisions.
 
 The same installation should provide the company's private login portal and staff identity realm, visual operator console, reusable UI components and approved shared modules. OID remains the existing identity service during a carefully tested migration; Engine identity is a target capability, not a production replacement today.

@@ -22,6 +22,7 @@ use std::{
     thread,
 };
 
+use otya_engine_contracts::CapabilityId;
 use otya_engine_core::Storage;
 use otya_engine_operations::{
     FailureRequest, Operation, OperationError, OperationQueue, OperationStatus,
@@ -117,7 +118,8 @@ impl ExecutionGrant {
         let mut granted = BTreeSet::new();
         for capability in capabilities {
             let capability = capability.into();
-            validate_identifier("capability", &capability)?;
+            CapabilityId::new(capability.clone())
+                .map_err(|_| SupervisorError::InvalidIdentifier("capability"))?;
             granted.insert(capability);
         }
 

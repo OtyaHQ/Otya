@@ -1,6 +1,6 @@
 # Otya Engine Roadmap
 
-This is an engine-only, evidence-based roadmap. Milestones are complete only when implementation and acceptance evidence exist. The repository does not include a programming language, compiler, language runtime or operating-system distribution.
+This is the evidence-based roadmap for the Otya platform foundation in this repository. Otya is one platform with a shared Engine, native .ot toolchain, services, modules and host adapters. Milestones are complete only when implementation and acceptance evidence exist. The platform uses the host operating system; it is not a new OS and does not replace existing programming languages.
 
 ## E0 — Product and architecture boundary
 
@@ -68,12 +68,32 @@ Deliverables:
 
 Exit gate: from a fresh isolated operator installation, a user connects a disposable provider account, describes a sample application, reviews and approves its blueprint/resource plan, deploys a working preview, verifies it, exports the source and can continue operating the app without Otya-hosted services.
 
+## E0.9 — Shared cross-product contracts
+
+**Goal:** give every Otya product one validated language for trusted execution context, capabilities, events, audit references and safe service errors.
+
+Deliverables:
+- A versioned product-neutral contracts crate with typed installation/project/component/principal/correlation identifiers.
+- Shared capability identifier validation consumed by the SDK, module registry and supervisor.
+- Trusted service execution-context envelope with audience and required-capability checks; it is metadata, not an authentication token.
+- Bounded, correlated, idempotency-aware event envelopes.
+- Product-neutral audit references and versioned caller-safe service error records.
+- Contract compatibility and invalid-payload tests.
+- A staging OEnd adapter canary and consumer migration checklist; no production route or database changes.
+
+**Implemented foundation:** the Rust contract crate; shared SDK/module/supervisor capability validation; and the storage-backed `otya-engine-events` outbox. The outbox supports scoped idempotency, leases, retries, dead-letter redrive and same-transaction producer writes, with in-memory and SQLite durability/rollback tests. Network delivery, authenticated subscriber/worker lifecycle, OEnd/OID adapters and production adoption remain outstanding.
+
+Exit gate: a staging producer and consumer can exchange authenticated, versioned events with correlation/idempotency, reject unsupported versions and missing grants, and prove no cross-product database or privilege leakage.
+
 ## E1 — Rust workspace, build and operator CLI
 
 **Goal:** build and run the smallest useful engine locally for one installing operator.
 
 Deliverables:
 - Rust workspace with pinned stable toolchain and declared MSRV.
+- Native `.ot` bootstrap compiler/VM integrated into the workspace, with checked source, typed values, scoped control flow, CI tests and an explicit experimental feature matrix.
+- A coordinated developer-toolchain command surface so language, project, package and Engine operations become one Otya workflow without breaking existing operator CLI commands.
+- The native compiler is integrated under the unified `otya lang` command group; the standalone `otya-lang` binary remains a compatibility alias.
 - CI for formatting, Clippy, unit tests, integration tests and dependency checks.
 - Linux XDG path resolution for per-operator config, data, state, cache and optional runtime paths.
 - Read-only CLI paths command with human-readable and JSON output.
@@ -300,7 +320,7 @@ Every milestone preserves:
 
 ## Non-goals
 
-- No Otya programming language or compiler in this repository.
+- No replacement for Windows/Linux/macOS/Android/iOS and no attempt to replace Python, Rust, TypeScript, Dart or other established languages. Otya's native `.ot` language and toolchain are part of this platform; its current compiler remains experimental.
 - No mandatory Otya-hosted compute, database, storage, email, identity, payment or control plane. The full installation provides software and adapters; operators bring and pay for their own hosting/services.
 - No replacement kernel or complete OS distribution in the initial engine project.
 - No global or cross-installation company, customer, tenant or end-user registry. Each independent installation may own its local identity realm and user directory.

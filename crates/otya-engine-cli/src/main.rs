@@ -6,6 +6,8 @@ use std::{
     process::ExitCode,
 };
 
+use otya_language::{Bytecode, compile_source, execute};
+
 use clap::{Parser, Subcommand};
 use otya_engine_core::{
     DiagnosticSeverity, StorageConfig, discover_engine_paths_for, parse_config,
@@ -103,6 +105,12 @@ enum Command {
     Storage {
         #[command(subcommand)]
         command: StorageCommand,
+    },
+    /// Build and run native Otya .ot programs with the unified toolchain.
+    #[command(name = "lang", alias = "language")]
+    Lang {
+        #[command(subcommand)]
+        command: LanguageCommand,
     },
     /// Run an explicit local worker diagnostic through the durable operation journal.
     #[cfg(target_os = "linux")]
@@ -307,6 +315,32 @@ enum PublisherCommand {
 }
 
 #[derive(Debug, Subcommand)]
+enum LanguageCommand {
+    /// Create a new .ot project with an otya.toml manifest and src/main.ot.
+    New {
+        /// Project name (letters, numbers, hyphens and underscores only).
+        name: String,
+    },
+    /// Type-check an .ot source file or project directory (defaults to current directory).
+    Check {
+        #[arg(value_name = "PATH", default_value = ".")]
+        input: PathBuf,
+    },
+    /// Compile an .ot source file or project directory to internal development bytecode.
+    Build {
+        #[arg(value_name = "PATH", default_value = ".")]
+        input: PathBuf,
+    },
+    /// Run an .ot source file, project directory or .otbc development bytecode file.
+    Run {
+        #[arg(value_name = "PATH", default_value = ".")]
+        input: PathBuf,
+    },
+    /// Show the local language compiler and runtime boundary.
+    Doctor,
+}
+
+#[derive(Debug, Subcommand)]
 enum ConfigCommand {
     /// Create a private starter configuration without overwriting existing files.
     Init {
@@ -380,6 +414,7 @@ fn run(cli: Cli) -> Result<(), String> {
             StorageCommand::Init { config, json } => storage_action(&config, true, json)?,
             StorageCommand::Check { config, json } => storage_action(&config, false, json)?,
         },
+        Command::Lang { command } => run_language_command(command)?,
         #[cfg(target_os = "linux")]
         Command::Worker { command } => match command {
             WorkerCommand::SelfCheck {
@@ -466,6 +501,177 @@ fn run(cli: Cli) -> Result<(), String> {
         },
     }
     Ok(())
+}
+
+fn run_language_command(command: LanguageCommand) -> Result<(), String> {
+    match command {
+        LanguageCommand::New { name } => create_language_project(&name),
+        LanguageCommand::Check { input } => {
+            let source_path = resolve_language_source(&input)?;
+            compile_language_file(&source_path)?;
+            println!("Checked {} successfully.", source_path.display());
+            Ok(())
+        }
+        LanguageCommand::Build { input } => {
+            let source_path = resolve_language_source(&input)?;
+            let bytecode = compile_language_file(&source_path)?;
+            let destination = language_output_path(&source_path);
+            if let Some(parent) = destination.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|error| format!("cannot create build directory: {error}"))?;
+            }
+            fs::write(&destination, bytecode.serialize())
+                .map_err(|error| format!("cannot write bytecode: {error}"))?;
+            println!(
+                "Built {} -> {}",
+                source_path.display(),
+                destination.display()
+            );
+            Ok(())
+        }
+        LanguageCommand::Run { input } => {
+            if input.extension().and_then(|extension| extension.to_str()) == Some("otbc") {
+                let source = fs::read_to_string(&input)
+                    .map_err(|error| format!("cannot read '{}': {error}", input.display()))?;
+                let bytecode = Bytecode::deserialize(&source)?;
+                return execute(&bytecode, &mut std::io::stdout().lock());
+            }
+            let source_path = resolve_language_source(&input)?;
+            let bytecode = compile_language_file(&source_path)?;
+            execute(&bytecode, &mut std::io::stdout().lock())
+        }
+        LanguageCommand::Doctor => {
+            println!("Otya language toolchain");
+            println!("compiler: native .ot compiler embedded in the unified Otya CLI");
+            println!("runtime: experimental local Otya bytecode VM");
+            println!(
+                "host: {} / {}",
+                std::env::consts::OS,
+                std::env::consts::ARCH
+            );
+            println!("Engine capability bridge: not implemented in this bootstrap");
+            println!("bytecode: OTBC 3 internal development format; not a stable package");
+            Ok(())
+        }
+    }
+}
+
+fn resolve_language_source(input: &Path) -> Result<PathBuf, String> {
+    if input.is_dir() {
+        let candidate = input.join("src").join("main.ot");
+        if candidate.is_file() {
+            return Ok(candidate);
+        }
+        return Err(format!(
+            "no src/main.ot found in project directory '{}'",
+            input.display()
+        ));
+    }
+    if !input.is_file() {
+        return Err(format!("source path '{}' does not exist", input.display()));
+    }
+    if input.extension().and_then(|extension| extension.to_str()) != Some("ot") {
+        return Err(format!(
+            "expected an .ot source file, got '{}'",
+            input.display()
+        ));
+    }
+    Ok(input.to_path_buf())
+}
+
+fn compile_language_file(source_path: &Path) -> Result<Bytecode, String> {
+    let source = fs::read_to_string(source_path)
+        .map_err(|error| format!("cannot read '{}': {error}", source_path.display()))?;
+    compile_source(&source).map_err(|diagnostic| {
+        format!(
+            "{}:{}:{}: {}",
+            source_path.display(),
+            diagnostic.line,
+            diagnostic.column,
+            diagnostic.message
+        )
+    })
+}
+
+fn language_output_path(source: &Path) -> PathBuf {
+    let parent = source.parent().unwrap_or_else(|| Path::new("."));
+    let root = if parent.file_name().and_then(|name| name.to_str()) == Some("src") {
+        parent.parent().unwrap_or(parent)
+    } else {
+        parent
+    };
+    let stem = source
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .unwrap_or("main");
+    root.join(".otya")
+        .join("build")
+        .join(format!("{stem}.otbc"))
+}
+
+fn create_language_project(name: &str) -> Result<(), String> {
+    if name.is_empty()
+        || !name.chars().all(|character| {
+            character.is_ascii_alphanumeric() || character == '-' || character == '_'
+        })
+    {
+        return Err("project name must contain only letters, numbers, '-' or '_'".to_string());
+    }
+
+    let root = PathBuf::from(name);
+    fs::create_dir(&root)
+        .map_err(|error| format!("cannot create project '{}': {error}", root.display()))?;
+    let creation = (|| {
+        fs::create_dir(root.join("src"))
+            .map_err(|error| format!("cannot create project source directory: {error}"))?;
+        let manifest = format!(
+            "format = 1\n\n[package]\nname = \"{}\"\nversion = \"0.1.0\"\nlanguage = \"0.1\"\nsource = \"src/main.ot\"\n",
+            name
+        );
+        fs::write(root.join("otya.toml"), manifest)
+            .map_err(|error| format!("cannot write otya.toml: {error}"))?;
+        fs::write(
+            root.join("src").join("main.ot"),
+            "module main;\n\nuse std::io;\n\nfn main() {\n    io::println(\"Hello from Otya!\");\n}\n",
+        )
+        .map_err(|error| format!("cannot write src/main.ot: {error}"))?;
+        Ok(())
+    })();
+
+    if let Err(error) = creation {
+        let _ = fs::remove_dir_all(&root);
+        return Err(error);
+    }
+    println!("Created Otya project '{}'.", name);
+    println!("Next: cd {} && otya lang check", name);
+    Ok(())
+}
+
+#[cfg(test)]
+mod language_cli_tests {
+    use super::*;
+
+    #[test]
+    fn parses_language_commands_under_the_unified_cli() {
+        let cli = Cli::try_parse_from(["otya", "lang", "check", "sample"]).unwrap();
+        match cli.command {
+            Command::Lang {
+                command: LanguageCommand::Check { input },
+            } => assert_eq!(input, PathBuf::from("sample")),
+            other => panic!("unexpected parsed command: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn accepts_language_as_a_cli_alias() {
+        let cli = Cli::try_parse_from(["otya", "language", "doctor"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Lang {
+                command: LanguageCommand::Doctor
+            }
+        ));
+    }
 }
 
 #[derive(serde::Serialize)]

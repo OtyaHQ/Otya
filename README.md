@@ -8,6 +8,10 @@ Otya is installed and operated independently by the person or organization choos
 
 The Rust core remains headless and portable, while the complete installation includes a local operator control plane and browser-based management console. An operator can use the UI without a terminal or use the CLI, SDK and APIs for development and automation. Workloads can run embedded, as local/server services, or through host adapters such as Cloudflare Workers. Otya is not a mandatory hosted SaaS or an Android/iOS app-store client. See [Private platform distribution](docs/PRIVATE_PLATFORM_DISTRIBUTION.md).
 
+Otya is the master product for the full ecosystem. **Otya Engine, the native `.ot` language, Console, shared modules and provider adapters are parts of one platform; OEnd, OID, OPoint, O, Omy Play, OWeb, OHub and OBackup are connected product domains using common contracts.** They do not become one giant executable or share databases and permissions implicitly.
+
+See the [Unified Otya Platform Architecture](docs/OTYA_UNIFIED_PLATFORM_ARCHITECTURE.md) for the product map, shared service boundaries, repository strategy and integration order. The current repository is the platform/Engine source of truth; product repositories can remain separate while they adopt the same versioned contracts.
+
 ## What the engine provides
 
 - A reusable Rust core with stable, versioned interfaces.
@@ -26,6 +30,28 @@ The Rust core remains headless and portable, while the complete installation inc
 The engine does not silently create a central Otya service or send customer data to Otya. Remote integrations are opt-in and configured with accounts and credentials controlled by the operator. The built-in identity service, management UI and shared modules are local to that operator's installation; they are not shared with other Otya customers.
 
 **One installation can manage many projects.** An individual developer or company can install Otya once, create workspaces, register multiple applications and deployment components, and explicitly grant selected projects access to shared capabilities. The operator gets one local management plane for inventory, configuration, secrets grants, deployments, health, backups and audit, while each application keeps its own source, data authority, authorization, runtime and release lifecycle. This is local/operator-controlled management, not a global Otya-hosted service or a cross-customer tenant pool. See [Multi-project operator architecture](docs/MULTI_PROJECT_OPERATOR_ARCHITECTURE.md).
+
+## Native Otya language (.ot)
+
+Otya includes a native language and compiler as part of the same platform. The language is for building Otya applications, services, modules, automation and connected digital workflows; it is not intended to replace existing languages or force existing products to be rewritten. Rust remains the bootstrap implementation language, and Python, TypeScript, Dart and other ecosystems can integrate through SDKs and versioned APIs.
+
+The native compiler is exposed through the unified `otya lang` command group (with `otya-lang` retained as a compatibility alias). It can check, build and run a deliberately small `.ot` subset. It is experimental: real module/import resolution, structured types, the final runtime backend, Engine capability calls and a production sandbox are not yet implemented.
+
+Typical commands:
+
+```sh
+otya lang new my-app
+otya lang check my-app
+otya lang build my-app
+otya lang run my-app
+otya lang doctor
+```
+
+This is part of the same `otya` command surface used for Engine operations. See [Otya Language 0.1](docs/OTYA_LANGUAGE_V0_1.md), the [basic example](examples/language/hello.ot), and the [typed-functions example](examples/language/functions.ot).
+ 
+Otya now has a shared, versioned cross-product contract library for capability IDs, trusted service context, event envelopes, audit records and safe service errors. The application SDK, module registry and worker supervisor use the same capability identifier rules. This is a contract foundation, not a live event broker or production identity verifier. See [Otya Platform Contracts v1](docs/OTYA_PLATFORM_CONTRACTS_V1.md).
+The Engine now includes a durable event outbox. Producers can save an event in the same storage transaction as a business record; workers claim leased events, acknowledge or retry them, and operators can explicitly redrive dead-letter items. It is at-least-once delivery infrastructure, not yet a network broker or live OEnd integration. See [Otya Durable Event Outbox](docs/OTYA_DURABLE_EVENT_OUTBOX.md).
+
 
 ## Applications and websites built on Otya
 
@@ -94,7 +120,7 @@ Generic HTTP, signed webhooks, SMTP and S3-compatible storage are additional ada
 - Not a cloud provider, hosted database or storage vendor. Otya can run local services and manage resources in accounts the operator owns.
 - Not a replacement for Linux or the operator's operating system.
 - Not a shared, Otya-hosted identity provider; each installation may run its own private identity service.
-- Not a programming language, compiler or language runtime.
+- Not a replacement operating system or a drop-in replacement for Python, Rust, TypeScript or other language ecosystems. Otya includes its own native .ot language and toolchain for building programs that use the Otya Engine and its explicitly granted capabilities.
 - Not a guarantee that third-party APIs, providers or operator infrastructure are available or compliant.
 
 ## Development status
@@ -119,11 +145,15 @@ Repository visibility does not by itself grant permission to reuse, redistribute
 
 ## Start here
 
+- [Unified Otya platform and ecosystem architecture](docs/OTYA_UNIFIED_PLATFORM_ARCHITECTURE.md)
+- [Otya Platform Contracts v1](docs/OTYA_PLATFORM_CONTRACTS_V1.md)
+- [Otya Durable Event Outbox](docs/OTYA_DURABLE_EVENT_OUTBOX.md)
+- [Product and repository map](docs/OTYA_PRODUCT_REPOSITORY_MAP.md)
 - [Engine architecture](docs/ARCHITECTURE.md)
+- [Otya Language 0.1 and bootstrap compiler](docs/OTYA_LANGUAGE_V0_1.md)
 - [Otya brand and product identity](docs/BRAND_AND_PRODUCT_IDENTITY.md)
 - [Bring-your-own-infrastructure provider connections](docs/BYI_PROVIDER_CONNECTIONS.md)
-- [Otya brand and product identity](docs/BRAND_AND_PRODUCT_IDENTITY.md)
-- [Bring-your-own-infrastructure provider connections](docs/BYI_PROVIDER_CONNECTIONS.md)
+- [Otya ecosystem adoption plan](docs/ECOSYSTEM_ADOPTION_PLAN.md)
 - [Private platform distribution: identity, UI and integrated services](docs/PRIVATE_PLATFORM_DISTRIBUTION.md)
 - [Multi-project operator architecture](docs/MULTI_PROJECT_OPERATOR_ARCHITECTURE.md)
 - [Installable kit and packaging model](docs/INSTALLATION_KIT.md)

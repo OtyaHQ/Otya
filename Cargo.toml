@@ -1,6 +1,8 @@
 [workspace]
 members = [
     "crates/otya-engine-core",
+    "crates/otya-engine-contracts",
+    "crates/otya-engine-events",
     "crates/otya-engine-cli",
     "crates/otya-engine-storage-sqlite",
     "crates/otya-engine-sdk",
@@ -9,6 +11,7 @@ members = [
     "crates/otya-engine-modules",
     "crates/otya-engine-module-protocol",
     "crates/otya-engine-module-package",
+    "crates/otya-language",
     "examples/catalog-app",
 ]
 resolver = "3"

@@ -44,6 +44,28 @@ jobs:
       - name: Test workspace
         run: cargo test --workspace --all-targets
 
+      - name: Exercise Otya .ot language through unified CLI
+        run: |
+          cargo run --quiet -p otya-engine-cli -- lang doctor
+          cargo run --quiet -p otya-engine-cli -- lang check examples/language/hello.ot
+          source_output="$(cargo run --quiet -p otya-engine-cli -- lang run examples/language/hello.ot)"
+          test "$source_output" = "1350"
+          cargo run --quiet -p otya-engine-cli -- lang build examples/language/hello.ot
+          bytecode_output="$(cargo run --quiet -p otya-engine-cli -- lang run examples/language/.otya/build/hello.otbc)"
+          test "$bytecode_output" = "1350"
+          control_output="$(cargo run --quiet -p otya-engine-cli -- lang run examples/language/control_flow.ot)"
+          test "$control_output" = "$(printf '0\none\n2')"
+          cargo run --quiet -p otya-engine-cli -- lang check examples/language/control_flow.ot
+          function_output="$(cargo run --quiet -p otya-engine-cli -- lang run examples/language/functions.ot)"
+          test "$function_output" = "$(printf 'Otya\n3\n150')"
+          cargo run --quiet -p otya-engine-cli -- lang check examples/language/functions.ot
+          cargo run --quiet -p otya-language -- --version
+          PROJECT_NAME="otya-language-ci-${GITHUB_RUN_ID}"
+          trap 'rm -rf "$PROJECT_NAME"' EXIT
+          cargo run --quiet -p otya-engine-cli -- lang new "$PROJECT_NAME"
+          scaffold_output="$(cargo run --quiet -p otya-engine-cli -- lang run "$PROJECT_NAME")"
+          test "$scaffold_output" = "Hello from Otya!"
+
       - name: CLI local diagnostics smoke tests
         run: |
           cargo run -p otya-engine-cli -- doctor --json

@@ -8,6 +8,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use otya_engine_contracts::CapabilityId;
+
 use otya_engine_supervisor::{
     ExecutionGrant, OperationHandler, OperationSupervisor, SupervisorError,
 };
@@ -448,7 +450,7 @@ fn valid_operation_kind(value: &str) -> bool {
     value.len() <= 128 && value.contains('.') && value.split('.').all(valid_dns_segment)
 }
 fn valid_capability(value: &str) -> bool {
-    value.len() <= 96 && value.contains('.') && value.split('.').all(valid_dns_segment)
+    value.contains('.') && CapabilityId::new(value.to_owned()).is_ok()
 }
 fn valid_dns_segment(segment: &str) -> bool {
     !segment.is_empty()

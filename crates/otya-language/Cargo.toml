@@ -1,0 +1,15 @@
+[package]
+name = "otya-language"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Experimental Rust bootstrap compiler and VM for the Otya .ot language"
+
+[lib]
+name = "otya_language"
+path = "src/lib.rs"
+
+[[bin]]
+name = "otya-lang"
+path = "src/main.rs"
