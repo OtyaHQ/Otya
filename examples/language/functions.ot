@@ -1,0 +1,19 @@
+module functions;
+
+use std::io;
+
+fn main() {
+    let name: Text = "Otya";
+    announce(name);
+    report(3, true);
+}
+
+fn announce(value: Text) {
+    io::println(value);
+}
+
+fn report(count: I32, enabled: Bool) {
+    if enabled {
+        io::println(count);
+    }
+}
