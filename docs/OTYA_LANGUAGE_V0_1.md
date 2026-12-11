@@ -68,6 +68,18 @@ cargo run -p otya-engine-cli -- lang run examples/language/.otya/build/hello.otb
 
 The primary language interface is now part of the unified Otya CLI: `otya lang new`, `otya lang check`, `otya lang build`, `otya lang run` and `otya lang doctor`. The standalone `otya-lang` binary remains as a compatibility alias during migration; new projects and documentation should use `otya lang`.
 
+Create and run a new project:
+
+```sh
+otya lang new my-app
+cd my-app
+otya lang check
+otya lang run
+otya lang build
+```
+
+From the source repository, the equivalent commands use `cargo run -p otya-engine-cli -- lang ...`.
+
 ## Next language milestones
 
 1. Implement real module/import resolution, visibility rules and stable package metadata.
