@@ -96,7 +96,7 @@ fn print_help() {
            otya --version         Print the tool version\n\
            otya --help            Show this help\n\
          \n\
-         The current bootstrap checks syntax only. Type checking, code generation,\n\
-         WebAssembly output, and program execution are not available yet."
+         The current bootstrap parses and type-checks a limited language subset. Code generation,\n\
+         WebAssembly output and program execution are not available yet."
     );
 }
