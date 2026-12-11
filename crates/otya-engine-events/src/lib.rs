@@ -304,11 +304,8 @@ impl<'a> EventOutbox<'a> {
             }
         }
 
-        if let Some(existing) = load_optional(
-            &mut *transaction,
-            &scope_key,
-            envelope.id.as_str(),
-        )? {
+        if let Some(existing) = load_optional(&mut *transaction, &scope_key, envelope.id.as_str())?
+        {
             if existing.envelope != envelope {
                 return Err(OutboxError::EventIdConflict);
             }
@@ -389,7 +386,8 @@ impl<'a> EventOutbox<'a> {
         let mut transaction = self.storage.begin()?;
         recover_expired_leases(&mut *transaction, &scope_key, now_ms)?;
         let prefix = scoped_index_prefix(READY_PREFIX, &scope_key);
-        let entries = transaction.scan_prefix(STORAGE_NAMESPACE, &prefix, MAX_STORAGE_SCAN_LIMIT)?;
+        let entries =
+            transaction.scan_prefix(STORAGE_NAMESPACE, &prefix, MAX_STORAGE_SCAN_LIMIT)?;
         let mut claimed = None;
 
         for entry in entries {
@@ -398,8 +396,7 @@ impl<'a> EventOutbox<'a> {
                 break;
             }
             let mut record = load_required(&mut *transaction, &scope_key, event_id)?;
-            if record.status != DeliveryStatus::Pending
-                || record.available_at_ms != available_at_ms
+            if record.status != DeliveryStatus::Pending || record.available_at_ms != available_at_ms
             {
                 transaction.delete(STORAGE_NAMESPACE, &entry.key)?;
                 continue;
@@ -522,11 +519,7 @@ impl<'a> EventOutbox<'a> {
             record.available_at_ms = retry_at_ms.max(now_ms);
             transaction.put(
                 STORAGE_NAMESPACE,
-                &ready_storage_key(
-                    &scope_key,
-                    record.available_at_ms,
-                    event_id.as_str(),
-                ),
+                &ready_storage_key(&scope_key, record.available_at_ms, event_id.as_str()),
                 b"1",
             )?;
         }
@@ -801,7 +794,10 @@ mod tests {
 
     impl StorageTransaction for MemoryTransaction<'_> {
         fn get(&mut self, namespace: &str, key: &[u8]) -> Result<Option<Vec<u8>>, StorageError> {
-            Ok(self.working.get(&(namespace.to_owned(), key.to_vec())).cloned())
+            Ok(self
+                .working
+                .get(&(namespace.to_owned(), key.to_vec()))
+                .cloned())
         }
 
         fn put(&mut self, namespace: &str, key: &[u8], value: &[u8]) -> Result<(), StorageError> {
@@ -811,7 +807,10 @@ mod tests {
         }
 
         fn delete(&mut self, namespace: &str, key: &[u8]) -> Result<bool, StorageError> {
-            Ok(self.working.remove(&(namespace.to_owned(), key.to_vec())).is_some())
+            Ok(self
+                .working
+                .remove(&(namespace.to_owned(), key.to_vec()))
+                .is_some())
         }
 
         fn scan_prefix(
@@ -879,7 +878,12 @@ mod tests {
         let outbox = EventOutbox::new(&storage);
         let first = outbox
             .publish(
-                event("evt-001", ProjectEnvironment::Production, Some("sale-001"), json!({"sale":1})),
+                event(
+                    "evt-001",
+                    ProjectEnvironment::Production,
+                    Some("sale-001"),
+                    json!({"sale":1}),
+                ),
                 100,
                 5,
             )
@@ -889,7 +893,12 @@ mod tests {
 
         let replay = outbox
             .publish(
-                event("evt-002", ProjectEnvironment::Production, Some("sale-001"), json!({"sale":1})),
+                event(
+                    "evt-002",
+                    ProjectEnvironment::Production,
+                    Some("sale-001"),
+                    json!({"sale":1}),
+                ),
                 200,
                 5,
             )
@@ -900,7 +909,12 @@ mod tests {
 
         assert!(matches!(
             outbox.publish(
-                event("evt-003", ProjectEnvironment::Production, Some("sale-001"), json!({"sale":2})),
+                event(
+                    "evt-003",
+                    ProjectEnvironment::Production,
+                    Some("sale-001"),
+                    json!({"sale":2})
+                ),
                 300,
                 5,
             ),
@@ -912,18 +926,67 @@ mod tests {
     fn claims_only_due_events_from_the_exact_environment_and_acknowledges() {
         let storage = MemoryStore::default();
         let outbox = EventOutbox::new(&storage);
-        outbox.publish(event("evt-stage", ProjectEnvironment::Staging, None, json!({})), 100, 5).unwrap();
-        outbox.publish(event("evt-prod", ProjectEnvironment::Production, None, json!({})), 100, 5).unwrap();
+        outbox
+            .publish(
+                event("evt-stage", ProjectEnvironment::Staging, None, json!({})),
+                100,
+                5,
+            )
+            .unwrap();
+        outbox
+            .publish(
+                event("evt-prod", ProjectEnvironment::Production, None, json!({})),
+                100,
+                5,
+            )
+            .unwrap();
 
-        let staging = outbox.claim_next(&scope(ProjectEnvironment::Staging), "worker-a", TOKEN_A, 100, 5_000).unwrap().unwrap();
+        let staging = outbox
+            .claim_next(
+                &scope(ProjectEnvironment::Staging),
+                "worker-a",
+                TOKEN_A,
+                100,
+                5_000,
+            )
+            .unwrap()
+            .unwrap();
         assert_eq!(staging.envelope().id.as_str(), "evt-stage");
         assert_eq!(staging.status(), DeliveryStatus::Leased);
 
-        assert!(outbox.claim_next(&scope(ProjectEnvironment::Staging), "worker-b", TOKEN_B, 100, 5_000).unwrap().is_none());
-        let production = outbox.claim_next(&scope(ProjectEnvironment::Production), "worker-c", TOKEN_B, 100, 5_000).unwrap().unwrap();
+        assert!(
+            outbox
+                .claim_next(
+                    &scope(ProjectEnvironment::Staging),
+                    "worker-b",
+                    TOKEN_B,
+                    100,
+                    5_000
+                )
+                .unwrap()
+                .is_none()
+        );
+        let production = outbox
+            .claim_next(
+                &scope(ProjectEnvironment::Production),
+                "worker-c",
+                TOKEN_B,
+                100,
+                5_000,
+            )
+            .unwrap()
+            .unwrap();
         assert_eq!(production.envelope().id.as_str(), "evt-prod");
 
-        let delivered = outbox.acknowledge(&scope(ProjectEnvironment::Staging), &EventId::new("evt-stage").unwrap(), "worker-a", TOKEN_A, 200).unwrap();
+        let delivered = outbox
+            .acknowledge(
+                &scope(ProjectEnvironment::Staging),
+                &EventId::new("evt-stage").unwrap(),
+                "worker-a",
+                TOKEN_A,
+                200,
+            )
+            .unwrap();
         assert_eq!(delivered.status(), DeliveryStatus::Published);
         assert_eq!(delivered.delivered_at_ms(), Some(200));
     }
@@ -932,19 +995,55 @@ mod tests {
     fn lost_worker_lease_is_recovered_and_redelivered() {
         let storage = MemoryStore::default();
         let outbox = EventOutbox::new(&storage);
-        outbox.publish(event("evt-lease", ProjectEnvironment::Production, None, json!({})), 0, 3).unwrap();
+        outbox
+            .publish(
+                event("evt-lease", ProjectEnvironment::Production, None, json!({})),
+                0,
+                3,
+            )
+            .unwrap();
 
-        outbox.claim_next(&scope(ProjectEnvironment::Production), "worker-a", TOKEN_A, 0, 1_000).unwrap().unwrap();
+        outbox
+            .claim_next(
+                &scope(ProjectEnvironment::Production),
+                "worker-a",
+                TOKEN_A,
+                0,
+                1_000,
+            )
+            .unwrap()
+            .unwrap();
         assert!(matches!(
-            outbox.acknowledge(&scope(ProjectEnvironment::Production), &EventId::new("evt-lease").unwrap(), "worker-a", TOKEN_A, 1_000),
+            outbox.acknowledge(
+                &scope(ProjectEnvironment::Production),
+                &EventId::new("evt-lease").unwrap(),
+                "worker-a",
+                TOKEN_A,
+                1_000
+            ),
             Err(OutboxError::LeaseExpired)
         ));
 
-        let recovered = outbox.claim_next(&scope(ProjectEnvironment::Production), "worker-b", TOKEN_B, 1_000, 1_000).unwrap().unwrap();
+        let recovered = outbox
+            .claim_next(
+                &scope(ProjectEnvironment::Production),
+                "worker-b",
+                TOKEN_B,
+                1_000,
+                1_000,
+            )
+            .unwrap()
+            .unwrap();
         assert_eq!(recovered.attempts(), 2);
         assert_eq!(recovered.lease_worker_id(), Some("worker-b"));
         assert!(matches!(
-            outbox.acknowledge(&scope(ProjectEnvironment::Production), &EventId::new("evt-lease").unwrap(), "worker-a", TOKEN_A, 1_001),
+            outbox.acknowledge(
+                &scope(ProjectEnvironment::Production),
+                &EventId::new("evt-lease").unwrap(),
+                "worker-a",
+                TOKEN_A,
+                1_001
+            ),
             Err(OutboxError::LeaseMismatch) | Err(OutboxError::NotLeased)
         ));
     }
@@ -953,17 +1052,83 @@ mod tests {
     fn retry_delays_event_and_exhausted_attempts_go_to_dead_letter() {
         let storage = MemoryStore::default();
         let outbox = EventOutbox::new(&storage);
-        outbox.publish(event("evt-retry", ProjectEnvironment::Production, None, json!({})), 0, 2).unwrap();
+        outbox
+            .publish(
+                event("evt-retry", ProjectEnvironment::Production, None, json!({})),
+                0,
+                2,
+            )
+            .unwrap();
 
-        outbox.claim_next(&scope(ProjectEnvironment::Production), "worker-a", TOKEN_A, 0, 1_000).unwrap().unwrap();
-        let retry = outbox.retry(&scope(ProjectEnvironment::Production), &EventId::new("evt-retry").unwrap(), "worker-a", TOKEN_A, 10, 500, "temporary downstream failure").unwrap();
+        outbox
+            .claim_next(
+                &scope(ProjectEnvironment::Production),
+                "worker-a",
+                TOKEN_A,
+                0,
+                1_000,
+            )
+            .unwrap()
+            .unwrap();
+        let retry = outbox
+            .retry(
+                &scope(ProjectEnvironment::Production),
+                &EventId::new("evt-retry").unwrap(),
+                "worker-a",
+                TOKEN_A,
+                10,
+                500,
+                "temporary downstream failure",
+            )
+            .unwrap();
         assert_eq!(retry.status(), DeliveryStatus::Pending);
-        assert!(outbox.claim_next(&scope(ProjectEnvironment::Production), "worker-b", TOKEN_B, 499, 1_000).unwrap().is_none());
+        assert!(
+            outbox
+                .claim_next(
+                    &scope(ProjectEnvironment::Production),
+                    "worker-b",
+                    TOKEN_B,
+                    499,
+                    1_000
+                )
+                .unwrap()
+                .is_none()
+        );
 
-        outbox.claim_next(&scope(ProjectEnvironment::Production), "worker-b", TOKEN_B, 500, 1_000).unwrap().unwrap();
-        let dead = outbox.retry(&scope(ProjectEnvironment::Production), &EventId::new("evt-retry").unwrap(), "worker-b", TOKEN_B, 510, 510, "delivery attempts exhausted").unwrap();
+        outbox
+            .claim_next(
+                &scope(ProjectEnvironment::Production),
+                "worker-b",
+                TOKEN_B,
+                500,
+                1_000,
+            )
+            .unwrap()
+            .unwrap();
+        let dead = outbox
+            .retry(
+                &scope(ProjectEnvironment::Production),
+                &EventId::new("evt-retry").unwrap(),
+                "worker-b",
+                TOKEN_B,
+                510,
+                510,
+                "delivery attempts exhausted",
+            )
+            .unwrap();
         assert_eq!(dead.status(), DeliveryStatus::DeadLetter);
-        assert!(outbox.claim_next(&scope(ProjectEnvironment::Production), "worker-c", TOKEN_A, 600, 1_000).unwrap().is_none());
+        assert!(
+            outbox
+                .claim_next(
+                    &scope(ProjectEnvironment::Production),
+                    "worker-c",
+                    TOKEN_A,
+                    600,
+                    1_000
+                )
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]
@@ -972,13 +1137,24 @@ mod tests {
         let outbox = EventOutbox::new(&storage);
         outbox
             .publish(
-                event("evt-redrive", ProjectEnvironment::Production, None, json!({})),
+                event(
+                    "evt-redrive",
+                    ProjectEnvironment::Production,
+                    None,
+                    json!({}),
+                ),
                 0,
                 1,
             )
             .unwrap();
         outbox
-            .claim_next(&scope(ProjectEnvironment::Production), "worker-a", TOKEN_A, 0, 1_000)
+            .claim_next(
+                &scope(ProjectEnvironment::Production),
+                "worker-a",
+                TOKEN_A,
+                0,
+                1_000,
+            )
             .unwrap()
             .unwrap();
         let dead = outbox
@@ -1009,11 +1185,23 @@ mod tests {
     fn event_state_survives_outbox_recreation() {
         let storage = MemoryStore::default();
         EventOutbox::new(&storage)
-            .publish(event("evt-persist", ProjectEnvironment::Production, None, json!({"ok":true})), 12, 4)
+            .publish(
+                event(
+                    "evt-persist",
+                    ProjectEnvironment::Production,
+                    None,
+                    json!({"ok":true}),
+                ),
+                12,
+                4,
+            )
             .unwrap();
 
         let restored = EventOutbox::new(&storage)
-            .get(&scope(ProjectEnvironment::Production), &EventId::new("evt-persist").unwrap())
+            .get(
+                &scope(ProjectEnvironment::Production),
+                &EventId::new("evt-persist").unwrap(),
+            )
             .unwrap()
             .unwrap();
         assert_eq!(restored.status(), DeliveryStatus::Pending);
@@ -1026,15 +1214,36 @@ mod tests {
         let storage = MemoryStore::default();
         let outbox = EventOutbox::new(&storage);
         assert!(matches!(
-            outbox.publish(event("evt-invalid", ProjectEnvironment::Production, None, json!({})), 0, 0),
+            outbox.publish(
+                event(
+                    "evt-invalid",
+                    ProjectEnvironment::Production,
+                    None,
+                    json!({})
+                ),
+                0,
+                0
+            ),
             Err(OutboxError::InvalidAttemptCount)
         ));
         assert!(matches!(
-            outbox.claim_next(&scope(ProjectEnvironment::Production), "worker", "short", 0, 1_000),
+            outbox.claim_next(
+                &scope(ProjectEnvironment::Production),
+                "worker",
+                "short",
+                0,
+                1_000
+            ),
             Err(OutboxError::InvalidField("lease_token"))
         ));
         assert!(matches!(
-            outbox.claim_next(&scope(ProjectEnvironment::Production), "worker", TOKEN_A, 0, 999),
+            outbox.claim_next(
+                &scope(ProjectEnvironment::Production),
+                "worker",
+                TOKEN_A,
+                0,
+                999
+            ),
             Err(OutboxError::InvalidLeaseDuration)
         ));
     }
