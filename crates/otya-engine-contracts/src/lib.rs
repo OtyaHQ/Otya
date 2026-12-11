@@ -25,11 +25,11 @@ pub const EXECUTION_CONTEXT_VERSION: u16 = 1;
 
 pub const MAX_IDENTIFIER_BYTES: usize = 128;
 pub const MAX_EVENT_TYPE_BYTES: usize = 128;
+pub const MAX_CAPABILITY_ID_BYTES: usize = 96;
 pub const MAX_IDEMPOTENCY_KEY_BYTES: usize = 128;
 pub const MAX_EVENT_PAYLOAD_BYTES: usize = 256 * 1024;
 pub const MAX_AUDIT_REASON_BYTES: usize = 256;
 pub const MAX_ERROR_MESSAGE_BYTES: usize = 512;
-pub const MAX_EVENT_ATTRIBUTES: usize = 32;
 
 macro_rules! stable_identifier {
     ($name:ident, $field:literal) => {
@@ -81,7 +81,7 @@ pub struct CapabilityId(String);
 impl CapabilityId {
     pub fn new(value: impl Into<String>) -> Result<Self, ContractError> {
         let value = value.into();
-        validate_dotted_identifier("capability", &value, MAX_IDENTIFIER_BYTES)?;
+        validate_dotted_identifier("capability", &value, MAX_CAPABILITY_ID_BYTES)?;
         Ok(Self(value))
     }
 
