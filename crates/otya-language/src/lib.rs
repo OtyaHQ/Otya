@@ -5,7 +5,11 @@
 //! This crate implements only the documented bootstrap subset. Its bytecode
 //! verifier is structural validation, not a security sandbox.
 
-use std::{collections::{HashMap, VecDeque}, fmt, io::Write};
+use std::{
+    collections::{HashMap, VecDeque},
+    fmt,
+    io::Write,
+};
 
 const BYTECODE_HEADER: &str = "OTBC 1";
 const MAX_SOURCE_BYTES: usize = 1_048_576;
@@ -620,7 +624,6 @@ pub struct Bytecode {
     instructions: Vec<Instruction>,
 }
 
-
 struct Compiler {
     scopes: Vec<HashMap<String, Variable>>,
     next_slot: u16,
@@ -696,7 +699,12 @@ impl Compiler {
                 declared_type,
                 value,
             } => {
-                if self.scopes.last().expect("root scope exists").contains_key(name) {
+                if self
+                    .scopes
+                    .last()
+                    .expect("root scope exists")
+                    .contains_key(name)
+                {
                     return Err(Diagnostic::new(
                         1,
                         1,
@@ -984,7 +992,6 @@ fn verify_stack(depth: &mut usize, needed: usize, instruction: usize) -> Result<
 }
 
 impl Bytecode {
-
     pub fn verify(&self) -> Result<(), String> {
         if self.local_count > MAX_LOCAL_COUNT {
             return Err("bytecode local-variable count exceeds the runtime limit".to_string());
@@ -1105,7 +1112,9 @@ impl Bytecode {
         }
 
         if !has_terminal {
-            return Err("bytecode has no reachable terminal HALT or RETURN instruction".to_string());
+            return Err(
+                "bytecode has no reachable terminal HALT or RETURN instruction".to_string(),
+            );
         }
         if depths.iter().any(Option::is_none) {
             return Err("bytecode contains unreachable instructions".to_string());
@@ -1173,67 +1182,70 @@ impl Bytecode {
             let opcode = parts[0];
             let argument = parts.get(1).copied().unwrap_or("");
             let bytecode_line = index + 3;
-            let instruction =
-                match opcode {
-                    "PUSH_INT" => Instruction::PushInt(argument.parse().map_err(|_| {
+            let instruction = match opcode {
+                "PUSH_INT" => {
+                    Instruction::PushInt(argument.parse().map_err(|_| {
                         format!("invalid integer at bytecode line {}", bytecode_line)
-                    })?),
-                    "PUSH_TEXT" => Instruction::PushText(
-                        String::from_utf8(decode_hex(argument).map_err(|error| {
-                            format!("invalid text at bytecode line {}: {}", bytecode_line, error)
-                        })?)
-                        .map_err(|_| {
-                            format!("text at bytecode line {} is not UTF-8", bytecode_line)
-                        })?,
-                    ),
-                    "PUSH_BOOL" => match argument {
-                        "0" => Instruction::PushBool(false),
-                        "1" => Instruction::PushBool(true),
-                        _ => {
-                            return Err(format!(
-                                "invalid boolean at bytecode line {}",
-                                bytecode_line
-                            ));
-                        }
-                    },
-                    "LOAD" => {
-                        Instruction::Load(argument.parse().map_err(|_| {
-                            format!("invalid LOAD at bytecode line {}", bytecode_line)
-                        })?)
-                    }
-                    "STORE" => Instruction::Store(argument.parse().map_err(|_| {
-                        format!("invalid STORE at bytecode line {}", bytecode_line)
-                    })?),
-                    "ADD" => Instruction::Add,
-                    "SUB" => Instruction::Subtract,
-                    "MUL" => Instruction::Multiply,
-                    "DIV" => Instruction::Divide,
-                    "REM" => Instruction::Remainder,
-                    "NEG" => Instruction::Negate,
-                    "NOT" => Instruction::Not,
-                    "EQ" => Instruction::Equal,
-                    "NE" => Instruction::NotEqual,
-                    "LT" => Instruction::Less,
-                    "LE" => Instruction::LessEqual,
-                    "GT" => Instruction::Greater,
-                    "GE" => Instruction::GreaterEqual,
-                    "PRINT" => Instruction::Print,
-                    "POP" => Instruction::Pop,
-                    "JUMP_IF_FALSE" => Instruction::JumpIfFalse(argument.parse().map_err(|_| {
-                        format!("invalid JUMP_IF_FALSE at bytecode line {}", bytecode_line)
-                    })?),
-                    "JUMP" => Instruction::Jump(argument.parse().map_err(|_| {
-                        format!("invalid JUMP at bytecode line {}", bytecode_line)
-                    })?),
-                    "RETURN" => Instruction::Return,
-                    "HALT" => Instruction::Halt,
+                    })?)
+                }
+                "PUSH_TEXT" => Instruction::PushText(
+                    String::from_utf8(decode_hex(argument).map_err(|error| {
+                        format!("invalid text at bytecode line {}: {}", bytecode_line, error)
+                    })?)
+                    .map_err(|_| format!("text at bytecode line {} is not UTF-8", bytecode_line))?,
+                ),
+                "PUSH_BOOL" => match argument {
+                    "0" => Instruction::PushBool(false),
+                    "1" => Instruction::PushBool(true),
                     _ => {
                         return Err(format!(
-                            "unknown opcode '{}' at bytecode line {}",
-                            opcode, bytecode_line
+                            "invalid boolean at bytecode line {}",
+                            bytecode_line
                         ));
                     }
-                };
+                },
+                "LOAD" => Instruction::Load(
+                    argument
+                        .parse()
+                        .map_err(|_| format!("invalid LOAD at bytecode line {}", bytecode_line))?,
+                ),
+                "STORE" => Instruction::Store(
+                    argument
+                        .parse()
+                        .map_err(|_| format!("invalid STORE at bytecode line {}", bytecode_line))?,
+                ),
+                "ADD" => Instruction::Add,
+                "SUB" => Instruction::Subtract,
+                "MUL" => Instruction::Multiply,
+                "DIV" => Instruction::Divide,
+                "REM" => Instruction::Remainder,
+                "NEG" => Instruction::Negate,
+                "NOT" => Instruction::Not,
+                "EQ" => Instruction::Equal,
+                "NE" => Instruction::NotEqual,
+                "LT" => Instruction::Less,
+                "LE" => Instruction::LessEqual,
+                "GT" => Instruction::Greater,
+                "GE" => Instruction::GreaterEqual,
+                "PRINT" => Instruction::Print,
+                "POP" => Instruction::Pop,
+                "JUMP_IF_FALSE" => Instruction::JumpIfFalse(argument.parse().map_err(|_| {
+                    format!("invalid JUMP_IF_FALSE at bytecode line {}", bytecode_line)
+                })?),
+                "JUMP" => Instruction::Jump(
+                    argument
+                        .parse()
+                        .map_err(|_| format!("invalid JUMP at bytecode line {}", bytecode_line))?,
+                ),
+                "RETURN" => Instruction::Return,
+                "HALT" => Instruction::Halt,
+                _ => {
+                    return Err(format!(
+                        "unknown opcode '{}' at bytecode line {}",
+                        opcode, bytecode_line
+                    ));
+                }
+            };
             instructions.push(instruction);
             if instructions.len() > MAX_INSTRUCTIONS {
                 return Err("bytecode instruction count exceeds the runtime limit".to_string());
@@ -1294,7 +1306,6 @@ fn pop_int(stack: &mut Vec<Value>) -> Result<i64, String> {
         _ => Err("runtime type mismatch: expected integer".to_string()),
     }
 }
-
 
 pub fn execute<W: Write>(bytecode: &Bytecode, output: &mut W) -> Result<(), String> {
     bytecode.verify()?;
@@ -1427,7 +1438,11 @@ pub fn execute<W: Write>(bytecode: &Bytecode, output: &mut W) -> Result<(), Stri
                     continue;
                 }
                 Value::Bool(true) => {}
-                _ => return Err("runtime type mismatch: branch condition must be boolean".to_string()),
+                _ => {
+                    return Err(
+                        "runtime type mismatch: branch condition must be boolean".to_string()
+                    );
+                }
             },
             Instruction::Jump(target) => {
                 instruction_pointer = *target;
@@ -1637,7 +1652,12 @@ mod tests {
             local_count: 0,
             instructions: vec![Instruction::Jump(10), Instruction::Halt],
         };
-        assert!(bytecode.verify().unwrap_err().contains("invalid instruction"));
+        assert!(
+            bytecode
+                .verify()
+                .unwrap_err()
+                .contains("invalid instruction")
+        );
     }
 
     #[test]
