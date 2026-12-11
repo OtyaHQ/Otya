@@ -170,7 +170,7 @@ Every migration needs a parity checklist, staging evidence, backup, rollback pla
 
 ## 11. What is implemented versus planned
 
-The repository currently contains the Rust Engine workspace, initial application SDK, module and package contracts, an example app, a Cloudflare Worker adapter and an experimental `.ot` compiler/VM. The compiler currently supports its documented bootstrap subset, including scoped variables, conditionals and loops.
+The repository currently contains the Rust Engine workspace, initial application SDK, module and package contracts, an example app, a Cloudflare Worker adapter and an experimental `.ot` compiler/VM. The compiler currently supports its documented bootstrap subset, including typed Unit functions and parameters, scoped variables, conditionals and loops.
 
 The complete operator console, production identity issuer, stable public APIs, full standard library, user-defined `.ot` functions/modules, hardened untrusted-code sandbox, provider catalogue and most shared business services are still future work. Product integrations are pilots and must not be described as production-complete without separate evidence.
 
