@@ -76,6 +76,7 @@ Deliverables:
 - Rust workspace with pinned stable toolchain and declared MSRV.
 - Native `.ot` bootstrap compiler/VM integrated into the workspace, with checked source, typed values, scoped control flow, CI tests and an explicit experimental feature matrix.
 - A coordinated developer-toolchain command surface so language, project, package and Engine operations become one Otya workflow without breaking existing operator CLI commands.
+- The native compiler is integrated under the unified `otya lang` command group; the standalone `otya-lang` binary remains a compatibility alias.
 - CI for formatting, Clippy, unit tests, integration tests and dependency checks.
 - Linux XDG path resolution for per-operator config, data, state, cache and optional runtime paths.
 - Read-only CLI paths command with human-readable and JSON output.
