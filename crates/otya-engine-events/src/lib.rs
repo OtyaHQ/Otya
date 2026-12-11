@@ -780,6 +780,7 @@ mod sqlite_integration_tests {
     use super::*;
     use otya_engine_core::Storage;
     use otya_engine_storage_sqlite::SqliteStore;
+    use serde_json::json;
 
     fn root_user() -> bool {
         rustix::process::geteuid().is_root()
