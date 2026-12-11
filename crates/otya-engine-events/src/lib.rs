@@ -292,7 +292,9 @@ impl<'a> EventOutbox<'a> {
                 let existing_id =
                     String::from_utf8(existing_id).map_err(|_| OutboxError::CorruptRecord)?;
                 let existing = load_required(&mut *transaction, &scope_key, &existing_id)?;
-                if !same_event_intent(&existing.envelope, &envelope) {
+                if existing.envelope.idempotency_key.as_ref() != Some(idempotency_key)
+                    || !same_event_intent(&existing.envelope, &envelope)
+                {
                     return Err(OutboxError::IdempotencyConflict);
                 }
                 let event = snapshot(&existing);
@@ -490,6 +492,7 @@ impl<'a> EventOutbox<'a> {
     /// Release a failed delivery. When retry_at_ms is in the future the event
     /// remains queued until then; after the attempt budget is exhausted it is
     /// moved to DeadLetter and is no longer claimed automatically.
+    #[allow(clippy::too_many_arguments)]
     pub fn retry(
         &self,
         scope: &EventScope,
