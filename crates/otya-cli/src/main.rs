@@ -6,6 +6,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use otya_syntax::parse;
+use otya_semantics::check;
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = env::args().skip(1).collect();
@@ -49,15 +50,29 @@ fn check_file(file_name: &str) -> ExitCode {
 
     match parse(&source) {
         Ok(program) => {
-            println!(
-                "{file_name}: syntax OK ({} function(s), {} import(s))",
-                program.functions.len(),
-                program.imports.len()
-            );
-            println!(
-                "Note: this command checks syntax only; type checking, compilation, and execution are not implemented yet."
-            );
-            ExitCode::SUCCESS
+            match check(&program) {
+                Ok(()) => {
+                    println!(
+                        "{file_name}: check OK ({} function(s), {} import(s))",
+                        program.functions.len(),
+                        program.imports.len()
+                    );
+                    ExitCode::SUCCESS
+                }
+                Err(diagnostics) => {
+                    for diagnostic in diagnostics {
+                        let line_number = diagnostic.span.line.max(1);
+                        let column_number = diagnostic.span.column.max(1);
+                        let source_line = source.lines().nth(line_number - 1).unwrap_or("");
+                        eprintln!("error: {}", diagnostic.message);
+                        eprintln!(" --> {file_name}:{line_number}:{column_number}");
+                        eprintln!("  |");
+                        eprintln!("{line_number:>3} | {source_line}");
+                        eprintln!("  | {}^", " ".repeat(column_number - 1));
+                    }
+                    ExitCode::FAILURE
+                }
+            }
         }
         Err(diagnostic) => {
             let line_number = diagnostic.span.line.max(1);
@@ -79,7 +94,7 @@ fn print_help() {
         "Otya command-line tool\n\
          \n\
          Usage:\n\
-           otya check <file.ot>   Parse and validate the supported syntax subset\n\
+           otya check <file.ot>   Parse and type-check the supported language subset\n\
            otya --version         Print the tool version\n\
            otya --help            Show this help\n\
          \n\
