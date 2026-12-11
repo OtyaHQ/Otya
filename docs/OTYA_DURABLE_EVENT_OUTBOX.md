@@ -74,10 +74,11 @@ let scope = EventScope::new(
     ProjectEnvironment::Production,
 )?;
 
+let lease_token = secure_random_lease_token();
 if let Some(event) = outbox.claim_next(
     &scope,
     "worker-a",
-    secure_random_lease_token(),
+    &lease_token,
     clock.now_ms(),
     30_000,
 )? {
@@ -85,9 +86,9 @@ if let Some(event) = outbox.claim_next(
         Ok(()) => {
             outbox.acknowledge(
                 &scope,
-                event.envelope().id(),
+                &event.envelope().id,
                 "worker-a",
-                lease_token,
+                &lease_token,
                 clock.now_ms(),
             )?;
         }
