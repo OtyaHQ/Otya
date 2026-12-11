@@ -31,6 +31,14 @@ pub const MAX_EVENT_PAYLOAD_BYTES: usize = 256 * 1024;
 pub const MAX_AUDIT_REASON_BYTES: usize = 256;
 pub const MAX_ERROR_MESSAGE_BYTES: usize = 512;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectEnvironment {
+    Development,
+    Staging,
+    Production,
+}
+
 macro_rules! stable_identifier {
     ($name:ident, $field:literal) => {
         #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -278,6 +286,7 @@ pub struct ExecutionContext {
     pub contract_version: u16,
     pub installation_id: InstallationId,
     pub project_id: ProjectId,
+    pub environment: ProjectEnvironment,
     pub calling_component_id: ComponentId,
     pub audience: ComponentId,
     pub actor: Actor,
@@ -291,6 +300,7 @@ impl ExecutionContext {
     pub fn new<I, C>(
         installation_id: impl Into<String>,
         project_id: impl Into<String>,
+        environment: ProjectEnvironment,
         calling_component_id: impl Into<String>,
         audience: impl Into<String>,
         actor: Actor,
@@ -309,6 +319,7 @@ impl ExecutionContext {
             contract_version: EXECUTION_CONTEXT_VERSION,
             installation_id: InstallationId::new(installation_id)?,
             project_id: ProjectId::new(project_id)?,
+            environment,
             calling_component_id: ComponentId::new(calling_component_id)?,
             audience: ComponentId::new(audience)?,
             actor,
@@ -339,11 +350,15 @@ impl ExecutionContext {
     pub fn validate_for(
         &self,
         expected_audience: &ComponentId,
+        expected_environment: ProjectEnvironment,
         required_capabilities: &[CapabilityId],
     ) -> Result<(), ContractError> {
         self.validate()?;
         if &self.audience != expected_audience {
             return Err(ContractError::AudienceMismatch);
+        }
+        if self.environment != expected_environment {
+            return Err(ContractError::EnvironmentMismatch);
         }
         for required in required_capabilities {
             if !self.capabilities.contains(required) {
@@ -365,6 +380,9 @@ impl ExecutionContext {
 pub struct EventEnvelope {
     pub envelope_version: u16,
     pub id: EventId,
+    pub installation_id: InstallationId,
+    pub project_id: Option<ProjectId>,
+    pub environment: ProjectEnvironment,
     pub event_type: EventType,
     pub producer: ComponentId,
     pub occurred_at_unix_ms: u64,
@@ -378,6 +396,9 @@ impl EventEnvelope {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         id: impl Into<String>,
+        installation_id: impl Into<String>,
+        project_id: Option<String>,
+        environment: ProjectEnvironment,
         event_type: impl Into<String>,
         producer: impl Into<String>,
         occurred_at_unix_ms: u64,
@@ -389,6 +410,9 @@ impl EventEnvelope {
         let envelope = Self {
             envelope_version: EVENT_ENVELOPE_VERSION,
             id: EventId::new(id)?,
+            installation_id: InstallationId::new(installation_id)?,
+            project_id: project_id.map(ProjectId::new).transpose()?,
+            environment,
             event_type: EventType::new(event_type)?,
             producer: ComponentId::new(producer)?,
             occurred_at_unix_ms,
@@ -466,6 +490,9 @@ pub enum AuditOutcome {
 pub struct AuditRecord {
     pub record_version: u16,
     pub id: EventId,
+    pub installation_id: InstallationId,
+    pub project_id: Option<ProjectId>,
+    pub environment: ProjectEnvironment,
     pub occurred_at_unix_ms: u64,
     pub actor: Actor,
     pub action: CapabilityId,
@@ -479,6 +506,9 @@ impl AuditRecord {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         id: impl Into<String>,
+        installation_id: impl Into<String>,
+        project_id: Option<String>,
+        environment: ProjectEnvironment,
         occurred_at_unix_ms: u64,
         actor: Actor,
         action: impl Into<String>,
@@ -505,6 +535,9 @@ impl AuditRecord {
         Ok(Self {
             record_version: AUDIT_RECORD_VERSION,
             id: EventId::new(id)?,
+            installation_id: InstallationId::new(installation_id)?,
+            project_id: project_id.map(ProjectId::new).transpose()?,
+            environment,
             occurred_at_unix_ms,
             actor,
             action: CapabilityId::new(action)?,
@@ -609,6 +642,8 @@ pub enum ContractError {
     },
     #[error("execution context audience does not match the receiving component")]
     AudienceMismatch,
+    #[error("execution context environment does not match the receiving environment")]
+    EnvironmentMismatch,
     #[error("execution context is missing required capability: {0}")]
     MissingCapability(String),
     #[error("execution context contains duplicate capability: {0}")]
@@ -628,6 +663,7 @@ mod tests {
         ExecutionContext::new(
             "install-001",
             "opoint",
+            ProjectEnvironment::Staging,
             "org.otya.end",
             "org.otya.opoint",
             Actor::person("3id35189").unwrap(),
@@ -668,17 +704,27 @@ mod tests {
             context
                 .validate_for(
                     &expected,
+                    ProjectEnvironment::Staging,
                     &[CapabilityId::new("opoint.inventory.read").unwrap()]
                 )
                 .is_ok()
         );
         assert_eq!(
-            context.validate_for(&ComponentId::new("org.otya.other").unwrap(), &[]),
+            context.validate_for(
+                &ComponentId::new("org.otya.other").unwrap(),
+                ProjectEnvironment::Staging,
+                &[]
+            ),
             Err(ContractError::AudienceMismatch)
+        );
+        assert_eq!(
+            context.validate_for(&expected, ProjectEnvironment::Production, &[]),
+            Err(ContractError::EnvironmentMismatch)
         );
         assert!(matches!(
             context.validate_for(
                 &expected,
+                ProjectEnvironment::Staging,
                 &[CapabilityId::new("opoint.payments.refund").unwrap()]
             ),
             Err(ContractError::MissingCapability(_))
@@ -701,6 +747,9 @@ mod tests {
     fn deserialized_audit_records_validate_nested_resource_fields() {
         let mut record = AuditRecord::new(
             "audit-0002",
+            "install-001",
+            Some("opoint".to_owned()),
+            ProjectEnvironment::Staging,
             2,
             Actor::person("3id35189").unwrap(),
             "opoint.sale.approve",
@@ -727,6 +776,9 @@ mod tests {
     fn event_envelope_round_trips_with_correlation_and_idempotency() {
         let event = EventEnvelope::new(
             "evt-0001",
+            "install-001",
+            Some("opoint".to_owned()),
+            ProjectEnvironment::Production,
             "opoint.sale.completed",
             "org.otya.opoint",
             1_800_000_000_000,
@@ -746,6 +798,9 @@ mod tests {
     fn rejects_oversized_event_payloads() {
         let result = EventEnvelope::new(
             "evt-0002",
+            "install-001",
+            Some("opoint".to_owned()),
+            ProjectEnvironment::Production,
             "opoint.sale.created",
             "org.otya.opoint",
             1,
@@ -761,6 +816,9 @@ mod tests {
     fn audit_record_is_versioned_and_contains_only_reference_identifiers() {
         let record = AuditRecord::new(
             "audit-0001",
+            "install-001",
+            Some("opoint".to_owned()),
+            ProjectEnvironment::Production,
             1_800_000_000_100,
             Actor::person("3id35189").unwrap(),
             "opoint.sale.approve",
