@@ -30,7 +30,11 @@ fn main() -> ExitCode {
 fn check_file(file_name: &str) -> ExitCode {
     let file_path = Path::new(file_name);
 
-    if file_path.extension().and_then(|extension| extension.to_str()) != Some("ot") {
+    if file_path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        != Some("ot")
+    {
         eprintln!("error: Otya source files must use the .ot extension");
         return ExitCode::FAILURE;
     }
