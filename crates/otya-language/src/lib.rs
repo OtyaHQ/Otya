@@ -23,7 +23,11 @@ pub struct Diagnostic {
 
 impl Diagnostic {
     fn new(line: usize, column: usize, message: impl Into<String>) -> Self {
-        Self { line, column, message: message.into() }
+        Self {
+            line,
+            column,
+            message: message.into(),
+        }
     }
 
     fn at(token: &Token, message: impl Into<String>) -> Self {
@@ -41,10 +45,40 @@ impl std::error::Error for Diagnostic {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TokenKind {
-    Ident, Number, String, Module, Use, Fn, Let, Mut, Return, True, False,
-    LParen, RParen, LBrace, RBrace, Colon, ColonColon, Semicolon, Comma,
-    Arrow, Plus, Minus, Star, Slash, Percent, Equal, EqualEqual, Bang,
-    BangEqual, Less, LessEqual, Greater, GreaterEqual, Eof,
+    Ident,
+    Number,
+    String,
+    Module,
+    Use,
+    Fn,
+    Let,
+    Mut,
+    Return,
+    True,
+    False,
+    LParen,
+    RParen,
+    LBrace,
+    RBrace,
+    Colon,
+    ColonColon,
+    Semicolon,
+    Comma,
+    Arrow,
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Percent,
+    Equal,
+    EqualEqual,
+    Bang,
+    BangEqual,
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
+    Eof,
 }
 
 #[derive(Debug, Clone)]
@@ -65,7 +99,12 @@ fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
     while index < chars.len() {
         let ch = chars[index];
         if ch.is_whitespace() {
-            if ch == '\n' { line += 1; column = 1; } else { column += 1; }
+            if ch == '\n' {
+                line += 1;
+                column = 1;
+            } else {
+                column += 1;
+            }
             index += 1;
             continue;
         }
@@ -99,7 +138,12 @@ fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                 "false" => TokenKind::False,
                 _ => TokenKind::Ident,
             };
-            tokens.push(Token { kind, lexeme: text, line: start_line, column: start_column });
+            tokens.push(Token {
+                kind,
+                lexeme: text,
+                line: start_line,
+                column: start_column,
+            });
             continue;
         }
         if ch.is_ascii_digit() {
@@ -130,7 +174,11 @@ fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                     break;
                 }
                 if current == '\n' {
-                    return Err(Diagnostic::new(line, column, "newline inside a string literal; use \\n instead"));
+                    return Err(Diagnostic::new(
+                        line,
+                        column,
+                        "newline inside a string literal; use \\n instead",
+                    ));
                 }
                 if current == '\\' {
                     index += 1;
@@ -144,9 +192,13 @@ fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                         't' => '\t',
                         '"' => '"',
                         '\\' => '\\',
-                        other => return Err(Diagnostic::new(
-                            line, column, format!("unsupported escape sequence: \\{}", other)
-                        )),
+                        other => {
+                            return Err(Diagnostic::new(
+                                line,
+                                column,
+                                format!("unsupported escape sequence: \\{}", other),
+                            ));
+                        }
                     });
                     index += 1;
                     column += 1;
@@ -157,9 +209,18 @@ fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                 column += 1;
             }
             if !closed {
-                return Err(Diagnostic::new(start_line, start_column, "unterminated string literal"));
+                return Err(Diagnostic::new(
+                    start_line,
+                    start_column,
+                    "unterminated string literal",
+                ));
             }
-            tokens.push(Token { kind: TokenKind::String, lexeme: value, line: start_line, column: start_column });
+            tokens.push(Token {
+                kind: TokenKind::String,
+                lexeme: value,
+                line: start_line,
+                column: start_column,
+            });
             continue;
         }
 
@@ -186,7 +247,13 @@ fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
             '<' => (TokenKind::Less, 1),
             '>' if chars.get(index + 1) == Some(&'=') => (TokenKind::GreaterEqual, 2),
             '>' => (TokenKind::Greater, 1),
-            _ => return Err(Diagnostic::new(line, column, format!("unexpected character: {}", ch))),
+            _ => {
+                return Err(Diagnostic::new(
+                    line,
+                    column,
+                    format!("unexpected character: {}", ch),
+                ));
+            }
         };
         tokens.push(Token {
             kind,
@@ -198,12 +265,21 @@ fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
         column += width;
     }
 
-    tokens.push(Token { kind: TokenKind::Eof, lexeme: String::new(), line, column });
+    tokens.push(Token {
+        kind: TokenKind::Eof,
+        lexeme: String::new(),
+        line,
+        column,
+    });
     Ok(tokens)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Type { Int, Text, Bool }
+enum Type {
+    Int,
+    Text,
+    Bool,
+}
 
 impl Type {
     fn from_name(name: &str) -> Option<Self> {
@@ -228,17 +304,30 @@ enum Expr {
 
 #[derive(Debug, Clone)]
 enum Statement {
-    Let { name: String, mutable: bool, declared_type: Option<Type>, value: Expr },
-    Assign { name: String, value: Expr },
+    Let {
+        name: String,
+        mutable: bool,
+        declared_type: Option<Type>,
+        value: Expr,
+    },
+    Assign {
+        name: String,
+        value: Expr,
+    },
     Print(Expr),
     Expression(Expr),
     Return(Option<Expr>),
 }
 
-struct Parser { tokens: Vec<Token>, current: usize }
+struct Parser {
+    tokens: Vec<Token>,
+    current: usize,
+}
 
 impl Parser {
-    fn new(tokens: Vec<Token>) -> Self { Self { tokens, current: 0 } }
+    fn new(tokens: Vec<Token>) -> Self {
+        Self { tokens, current: 0 }
+    }
 
     fn parse(mut self) -> Result<Vec<Statement>, Diagnostic> {
         while self.matches(TokenKind::Module) || self.matches(TokenKind::Use) {
@@ -248,16 +337,29 @@ impl Parser {
             self.consume(TokenKind::Semicolon, "expected ';' after declaration")?;
         }
         self.consume(TokenKind::Fn, "expected 'fn main()' entry point")?;
-        let function = self.consume(TokenKind::Ident, "expected function name")?.clone();
+        let function = self
+            .consume(TokenKind::Ident, "expected function name")?
+            .clone();
         if function.lexeme != "main" {
-            return Err(Diagnostic::at(&function, "the bootstrap compiler currently supports only fn main()"));
+            return Err(Diagnostic::at(
+                &function,
+                "the bootstrap compiler currently supports only fn main()",
+            ));
         }
         self.consume(TokenKind::LParen, "expected '(' after main")?;
-        self.consume(TokenKind::RParen, "the bootstrap compiler currently supports no function parameters")?;
+        self.consume(
+            TokenKind::RParen,
+            "the bootstrap compiler currently supports no function parameters",
+        )?;
         if self.matches(TokenKind::Arrow) {
-            let return_type = self.consume(TokenKind::Ident, "expected return type after '->'")?.clone();
+            let return_type = self
+                .consume(TokenKind::Ident, "expected return type after '->'")?
+                .clone();
             if return_type.lexeme != "Unit" {
-                return Err(Diagnostic::at(&return_type, "main must return Unit in this compiler version"));
+                return Err(Diagnostic::at(
+                    &return_type,
+                    "main must return Unit in this compiler version",
+                ));
             }
         }
         let statements = self.block()?;
@@ -278,21 +380,45 @@ impl Parser {
     fn statement(&mut self) -> Result<Statement, Diagnostic> {
         if self.matches(TokenKind::Let) {
             let mutable = self.matches(TokenKind::Mut);
-            let name = self.consume(TokenKind::Ident, "expected variable name")?.lexeme.clone();
+            let name = self
+                .consume(TokenKind::Ident, "expected variable name")?
+                .lexeme
+                .clone();
             let declared_type = if self.matches(TokenKind::Colon) {
-                let type_token = self.consume(TokenKind::Ident, "expected a type name")?.clone();
-                Some(Type::from_name(&type_token.lexeme).ok_or_else(|| Diagnostic::at(
-                    &type_token,
-                    format!("unsupported type '{}'; supported types are I32, I64, Text and Bool", type_token.lexeme),
-                ))?)
-            } else { None };
+                let type_token = self
+                    .consume(TokenKind::Ident, "expected a type name")?
+                    .clone();
+                Some(Type::from_name(&type_token.lexeme).ok_or_else(|| {
+                    Diagnostic::at(
+                        &type_token,
+                        format!(
+                            "unsupported type '{}'; supported types are I32, I64, Text and Bool",
+                            type_token.lexeme
+                        ),
+                    )
+                })?)
+            } else {
+                None
+            };
             self.consume(TokenKind::Equal, "expected '=' in variable declaration")?;
             let value = self.expression(0)?;
-            self.consume(TokenKind::Semicolon, "expected ';' after variable declaration")?;
-            return Ok(Statement::Let { name, mutable, declared_type, value });
+            self.consume(
+                TokenKind::Semicolon,
+                "expected ';' after variable declaration",
+            )?;
+            return Ok(Statement::Let {
+                name,
+                mutable,
+                declared_type,
+                value,
+            });
         }
         if self.matches(TokenKind::Return) {
-            let value = if self.check(TokenKind::Semicolon) { None } else { Some(self.expression(0)?) };
+            let value = if self.check(TokenKind::Semicolon) {
+                None
+            } else {
+                Some(self.expression(0)?)
+            };
             self.consume(TokenKind::Semicolon, "expected ';' after return")?;
             return Ok(Statement::Return(value));
         }
@@ -339,7 +465,9 @@ impl Parser {
                 TokenKind::Percent => (3, TokenKind::Percent),
                 _ => break,
             };
-            if precedence < minimum_precedence { break; }
+            if precedence < minimum_precedence {
+                break;
+            }
             self.advance();
             let right = self.expression(precedence + 1)?;
             left = Expr::Binary(Box::new(left), operator, Box::new(right));
@@ -361,9 +489,12 @@ impl Parser {
         let token = self.advance().clone();
         match token.kind {
             TokenKind::Number => {
-                let value = token.lexeme.parse::<i64>().map_err(|_| Diagnostic::at(
-                    &token, "integer literal is outside the supported 64-bit range"
-                ))?;
+                let value = token.lexeme.parse::<i64>().map_err(|_| {
+                    Diagnostic::at(
+                        &token,
+                        "integer literal is outside the supported 64-bit range",
+                    )
+                })?;
                 Ok(Expr::Int(value))
             }
             TokenKind::String => Ok(Expr::Text(token.lexeme)),
@@ -380,36 +511,78 @@ impl Parser {
     }
 
     fn matches(&mut self, kind: TokenKind) -> bool {
-        if self.check(kind) { self.advance(); true } else { false }
+        if self.check(kind) {
+            self.advance();
+            true
+        } else {
+            false
+        }
     }
-    fn check(&self, kind: TokenKind) -> bool { self.peek().kind == kind }
+    fn check(&self, kind: TokenKind) -> bool {
+        self.peek().kind == kind
+    }
     fn consume(&mut self, kind: TokenKind, message: &str) -> Result<&Token, Diagnostic> {
-        if self.check(kind) { Ok(self.advance()) } else { Err(Diagnostic::at(self.peek(), message)) }
+        if self.check(kind) {
+            Ok(self.advance())
+        } else {
+            Err(Diagnostic::at(self.peek(), message))
+        }
     }
     fn advance(&mut self) -> &Token {
         let index = self.current;
-        if self.current + 1 < self.tokens.len() { self.current += 1; }
+        if self.current + 1 < self.tokens.len() {
+            self.current += 1;
+        }
         &self.tokens[index]
     }
-    fn peek(&self) -> &Token { &self.tokens[self.current] }
+    fn peek(&self) -> &Token {
+        &self.tokens[self.current]
+    }
     fn peek_next(&self) -> &Token {
-        self.tokens.get(self.current + 1).unwrap_or_else(|| self.tokens.last().expect("lexer always adds EOF"))
+        self.tokens
+            .get(self.current + 1)
+            .unwrap_or_else(|| self.tokens.last().expect("lexer always adds EOF"))
     }
 }
 
 #[derive(Debug, Clone, Copy)]
-struct Variable { slot: u16, ty: Type, mutable: bool }
-
-#[derive(Debug, Clone)]
-enum Instruction {
-    PushInt(i64), PushText(String), PushBool(bool), Load(u16), Store(u16),
-    Add, Subtract, Multiply, Divide, Remainder, Negate, Not,
-    Equal, NotEqual, Less, LessEqual, Greater, GreaterEqual,
-    Print, Pop, Return, Halt,
+struct Variable {
+    slot: u16,
+    ty: Type,
+    mutable: bool,
 }
 
 #[derive(Debug, Clone)]
-pub struct Bytecode { local_count: u16, instructions: Vec<Instruction> }
+enum Instruction {
+    PushInt(i64),
+    PushText(String),
+    PushBool(bool),
+    Load(u16),
+    Store(u16),
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Remainder,
+    Negate,
+    Not,
+    Equal,
+    NotEqual,
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
+    Print,
+    Pop,
+    Return,
+    Halt,
+}
+
+#[derive(Debug, Clone)]
+pub struct Bytecode {
+    local_count: u16,
+    instructions: Vec<Instruction>,
+}
 
 struct Compiler {
     variables: HashMap<String, Variable>,
@@ -419,7 +592,11 @@ struct Compiler {
 
 impl Compiler {
     fn new() -> Self {
-        Self { variables: HashMap::new(), next_slot: 0, instructions: Vec::new() }
+        Self {
+            variables: HashMap::new(),
+            next_slot: 0,
+            instructions: Vec::new(),
+        }
     }
 
     fn compile(mut self, statements: Vec<Statement>) -> Result<Bytecode, Diagnostic> {
@@ -432,50 +609,96 @@ impl Compiler {
                 break;
             }
             if self.instructions.len() > MAX_INSTRUCTIONS {
-                return Err(Diagnostic::new(1, 1, "program exceeds the bootstrap instruction limit"));
+                return Err(Diagnostic::new(
+                    1,
+                    1,
+                    "program exceeds the bootstrap instruction limit",
+                ));
             }
         }
         if !returned {
             self.instructions.push(Instruction::Halt);
         }
         if self.next_slot > MAX_LOCAL_COUNT {
-            return Err(Diagnostic::new(1, 1, "program exceeds the bootstrap local-variable limit"));
+            return Err(Diagnostic::new(
+                1,
+                1,
+                "program exceeds the bootstrap local-variable limit",
+            ));
         }
-        Ok(Bytecode { local_count: self.next_slot, instructions: self.instructions })
+        Ok(Bytecode {
+            local_count: self.next_slot,
+            instructions: self.instructions,
+        })
     }
 
     fn statement(&mut self, statement: Statement) -> Result<(), Diagnostic> {
         match statement {
-            Statement::Let { name, mutable, declared_type, value } => {
+            Statement::Let {
+                name,
+                mutable,
+                declared_type,
+                value,
+            } => {
                 if self.variables.contains_key(&name) {
-                    return Err(Diagnostic::new(1, 1, format!("variable '{}' is already declared in main", name)));
+                    return Err(Diagnostic::new(
+                        1,
+                        1,
+                        format!("variable '{}' is already declared in main", name),
+                    ));
                 }
                 let actual_type = self.expression(&value)?;
                 if let Some(expected) = declared_type {
                     if expected != actual_type {
                         return Err(Diagnostic::new(
-                            1, 1, format!("variable '{}' expects {:?}, but its value has type {:?}", name, expected, actual_type)
+                            1,
+                            1,
+                            format!(
+                                "variable '{}' expects {:?}, but its value has type {:?}",
+                                name, expected, actual_type
+                            ),
                         ));
                     }
                 }
                 let slot = self.next_slot;
-                self.next_slot = self.next_slot.checked_add(1)
+                self.next_slot = self
+                    .next_slot
+                    .checked_add(1)
                     .ok_or_else(|| Diagnostic::new(1, 1, "too many local variables"))?;
-                self.variables.insert(name, Variable { slot, ty: actual_type, mutable });
+                self.variables.insert(
+                    name,
+                    Variable {
+                        slot,
+                        ty: actual_type,
+                        mutable,
+                    },
+                );
                 self.instructions.push(Instruction::Store(slot));
             }
             Statement::Assign { name, value } => {
-                let variable = *self.variables.get(&name)
+                let variable = *self
+                    .variables
+                    .get(&name)
                     .ok_or_else(|| Diagnostic::new(1, 1, format!("unknown variable '{}'", name)))?;
                 if !variable.mutable {
                     return Err(Diagnostic::new(
-                        1, 1, format!("cannot assign to immutable variable '{}'; declare it with 'let mut'", name)
+                        1,
+                        1,
+                        format!(
+                            "cannot assign to immutable variable '{}'; declare it with 'let mut'",
+                            name
+                        ),
                     ));
                 }
                 let actual_type = self.expression(&value)?;
                 if variable.ty != actual_type {
                     return Err(Diagnostic::new(
-                        1, 1, format!("assignment to '{}' expects {:?}, but received {:?}", name, variable.ty, actual_type)
+                        1,
+                        1,
+                        format!(
+                            "assignment to '{}' expects {:?}, but received {:?}",
+                            name, variable.ty, actual_type
+                        ),
                     ));
                 }
                 self.instructions.push(Instruction::Store(variable.slot));
@@ -501,11 +724,22 @@ impl Compiler {
 
     fn expression(&mut self, expression: &Expr) -> Result<Type, Diagnostic> {
         match expression {
-            Expr::Int(value) => { self.instructions.push(Instruction::PushInt(*value)); Ok(Type::Int) }
-            Expr::Text(value) => { self.instructions.push(Instruction::PushText(value.clone())); Ok(Type::Text) }
-            Expr::Bool(value) => { self.instructions.push(Instruction::PushBool(*value)); Ok(Type::Bool) }
+            Expr::Int(value) => {
+                self.instructions.push(Instruction::PushInt(*value));
+                Ok(Type::Int)
+            }
+            Expr::Text(value) => {
+                self.instructions.push(Instruction::PushText(value.clone()));
+                Ok(Type::Text)
+            }
+            Expr::Bool(value) => {
+                self.instructions.push(Instruction::PushBool(*value));
+                Ok(Type::Bool)
+            }
             Expr::Name(name) => {
-                let variable = *self.variables.get(name)
+                let variable = *self
+                    .variables
+                    .get(name)
                     .ok_or_else(|| Diagnostic::new(1, 1, format!("unknown variable '{}'", name)))?;
                 self.instructions.push(Instruction::Load(variable.slot));
                 Ok(variable.ty)
@@ -530,24 +764,57 @@ impl Compiler {
                 let left_type = self.expression(left)?;
                 let right_type = self.expression(right)?;
                 let instruction = match operator {
-                    TokenKind::Plus if left_type == Type::Int && right_type == Type::Int => Instruction::Add,
-                    TokenKind::Minus if left_type == Type::Int && right_type == Type::Int => Instruction::Subtract,
-                    TokenKind::Star if left_type == Type::Int && right_type == Type::Int => Instruction::Multiply,
-                    TokenKind::Slash if left_type == Type::Int && right_type == Type::Int => Instruction::Divide,
-                    TokenKind::Percent if left_type == Type::Int && right_type == Type::Int => Instruction::Remainder,
+                    TokenKind::Plus if left_type == Type::Int && right_type == Type::Int => {
+                        Instruction::Add
+                    }
+                    TokenKind::Minus if left_type == Type::Int && right_type == Type::Int => {
+                        Instruction::Subtract
+                    }
+                    TokenKind::Star if left_type == Type::Int && right_type == Type::Int => {
+                        Instruction::Multiply
+                    }
+                    TokenKind::Slash if left_type == Type::Int && right_type == Type::Int => {
+                        Instruction::Divide
+                    }
+                    TokenKind::Percent if left_type == Type::Int && right_type == Type::Int => {
+                        Instruction::Remainder
+                    }
                     TokenKind::EqualEqual if left_type == right_type => Instruction::Equal,
                     TokenKind::BangEqual if left_type == right_type => Instruction::NotEqual,
-                    TokenKind::Less if left_type == Type::Int && right_type == Type::Int => Instruction::Less,
-                    TokenKind::LessEqual if left_type == Type::Int && right_type == Type::Int => Instruction::LessEqual,
-                    TokenKind::Greater if left_type == Type::Int && right_type == Type::Int => Instruction::Greater,
-                    TokenKind::GreaterEqual if left_type == Type::Int && right_type == Type::Int => Instruction::GreaterEqual,
-                    _ => return Err(Diagnostic::new(
-                        1, 1, format!("operator '{}' does not support operands {:?} and {:?}", operator_name(*operator), left_type, right_type)
-                    )),
+                    TokenKind::Less if left_type == Type::Int && right_type == Type::Int => {
+                        Instruction::Less
+                    }
+                    TokenKind::LessEqual if left_type == Type::Int && right_type == Type::Int => {
+                        Instruction::LessEqual
+                    }
+                    TokenKind::Greater if left_type == Type::Int && right_type == Type::Int => {
+                        Instruction::Greater
+                    }
+                    TokenKind::GreaterEqual
+                        if left_type == Type::Int && right_type == Type::Int =>
+                    {
+                        Instruction::GreaterEqual
+                    }
+                    _ => {
+                        return Err(Diagnostic::new(
+                            1,
+                            1,
+                            format!(
+                                "operator '{}' does not support operands {:?} and {:?}",
+                                operator_name(*operator),
+                                left_type,
+                                right_type
+                            ),
+                        ));
+                    }
                 };
                 let result_type = match operator {
-                    TokenKind::EqualEqual | TokenKind::BangEqual | TokenKind::Less
-                    | TokenKind::LessEqual | TokenKind::Greater | TokenKind::GreaterEqual => Type::Bool,
+                    TokenKind::EqualEqual
+                    | TokenKind::BangEqual
+                    | TokenKind::Less
+                    | TokenKind::LessEqual
+                    | TokenKind::Greater
+                    | TokenKind::GreaterEqual => Type::Bool,
                     _ => Type::Int,
                 };
                 self.instructions.push(instruction);
@@ -559,20 +826,36 @@ impl Compiler {
 
 fn operator_name(kind: TokenKind) -> &'static str {
     match kind {
-        TokenKind::Plus => "+", TokenKind::Minus => "-", TokenKind::Star => "*",
-        TokenKind::Slash => "/", TokenKind::Percent => "%", TokenKind::EqualEqual => "==",
-        TokenKind::BangEqual => "!=", TokenKind::Less => "<", TokenKind::LessEqual => "<=",
-        TokenKind::Greater => ">", TokenKind::GreaterEqual => ">=", _ => "?",
+        TokenKind::Plus => "+",
+        TokenKind::Minus => "-",
+        TokenKind::Star => "*",
+        TokenKind::Slash => "/",
+        TokenKind::Percent => "%",
+        TokenKind::EqualEqual => "==",
+        TokenKind::BangEqual => "!=",
+        TokenKind::Less => "<",
+        TokenKind::LessEqual => "<=",
+        TokenKind::Greater => ">",
+        TokenKind::GreaterEqual => ">=",
+        _ => "?",
     }
 }
 
 pub fn compile_source(source: &str) -> Result<Bytecode, Diagnostic> {
     if source.len() > MAX_SOURCE_BYTES {
-        return Err(Diagnostic::new(1, 1, "source file exceeds the 1 MiB bootstrap limit"));
+        return Err(Diagnostic::new(
+            1,
+            1,
+            "source file exceeds the 1 MiB bootstrap limit",
+        ));
     }
     let bytecode = Compiler::new().compile(Parser::new(lex(source)?).parse()?)?;
     bytecode.verify().map_err(|error| {
-        Diagnostic::new(1, 1, format!("compiler emitted invalid bootstrap bytecode: {error}"))
+        Diagnostic::new(
+            1,
+            1,
+            format!("compiler emitted invalid bootstrap bytecode: {error}"),
+        )
     })?;
     Ok(bytecode)
 }
@@ -594,14 +877,19 @@ impl Bytecode {
             return Err("bytecode local-variable count exceeds the runtime limit".to_string());
         }
         if self.instructions.is_empty() || self.instructions.len() > MAX_INSTRUCTIONS {
-            return Err("bytecode instruction count is empty or exceeds the runtime limit".to_string());
+            return Err(
+                "bytecode instruction count is empty or exceeds the runtime limit".to_string(),
+            );
         }
 
         let mut depth = 0usize;
         let mut terminated = false;
         for (index, instruction) in self.instructions.iter().enumerate() {
             if terminated {
-                return Err(format!("instruction {} appears after a terminal instruction", index));
+                return Err(format!(
+                    "instruction {} appears after a terminal instruction",
+                    index
+                ));
             }
             match instruction {
                 Instruction::PushInt(_) | Instruction::PushText(_) | Instruction::PushBool(_) => {
@@ -609,20 +897,33 @@ impl Bytecode {
                 }
                 Instruction::Load(slot) => {
                     if *slot >= self.local_count {
-                        return Err(format!("LOAD at instruction {} references invalid local slot {}", index, slot));
+                        return Err(format!(
+                            "LOAD at instruction {} references invalid local slot {}",
+                            index, slot
+                        ));
                     }
                     depth += 1;
                 }
                 Instruction::Store(slot) => {
                     if *slot >= self.local_count {
-                        return Err(format!("STORE at instruction {} references invalid local slot {}", index, slot));
+                        return Err(format!(
+                            "STORE at instruction {} references invalid local slot {}",
+                            index, slot
+                        ));
                     }
                     verify_stack(&mut depth, 1, index)?;
                 }
-                Instruction::Add | Instruction::Subtract | Instruction::Multiply
-                | Instruction::Divide | Instruction::Remainder | Instruction::Equal
-                | Instruction::NotEqual | Instruction::Less | Instruction::LessEqual
-                | Instruction::Greater | Instruction::GreaterEqual => {
+                Instruction::Add
+                | Instruction::Subtract
+                | Instruction::Multiply
+                | Instruction::Divide
+                | Instruction::Remainder
+                | Instruction::Equal
+                | Instruction::NotEqual
+                | Instruction::Less
+                | Instruction::LessEqual
+                | Instruction::Greater
+                | Instruction::GreaterEqual => {
                     verify_stack(&mut depth, 2, index)?;
                     depth += 1;
                 }
@@ -644,7 +945,10 @@ impl Bytecode {
                 }
             }
             if depth > MAX_STACK_DEPTH {
-                return Err(format!("bytecode stack exceeds the runtime limit at instruction {}", index));
+                return Err(format!(
+                    "bytecode stack exceeds the runtime limit at instruction {}",
+                    index
+                ));
             }
         }
         if !terminated {
@@ -694,10 +998,14 @@ impl Bytecode {
         if lines.next() != Some(BYTECODE_HEADER) {
             return Err("invalid bytecode header; expected OTBC 1".to_string());
         }
-        let local_line = lines.next().ok_or_else(|| "missing LOCALS header".to_string())?;
-        let local_count = local_line.strip_prefix("LOCALS ")
+        let local_line = lines
+            .next()
+            .ok_or_else(|| "missing LOCALS header".to_string())?;
+        let local_count = local_line
+            .strip_prefix("LOCALS ")
             .ok_or_else(|| "invalid LOCALS header".to_string())?
-            .parse::<u16>().map_err(|_| "invalid local variable count".to_string())?;
+            .parse::<u16>()
+            .map_err(|_| "invalid local variable count".to_string())?;
         if local_count > MAX_LOCAL_COUNT {
             return Err("bytecode local-variable count exceeds the runtime limit".to_string());
         }
@@ -707,35 +1015,70 @@ impl Bytecode {
             let opcode = parts[0];
             let argument = parts.get(1).copied().unwrap_or("");
             let bytecode_line = index + 3;
-            let instruction = match opcode {
-                "PUSH_INT" => Instruction::PushInt(argument.parse().map_err(|_| format!("invalid integer at bytecode line {}", bytecode_line))?),
-                "PUSH_TEXT" => Instruction::PushText(String::from_utf8(decode_hex(argument)
-                    .map_err(|error| format!("invalid text at bytecode line {}: {}", bytecode_line, error))?)
-                    .map_err(|_| format!("text at bytecode line {} is not UTF-8", bytecode_line))?),
-                "PUSH_BOOL" => match argument {
-                    "0" => Instruction::PushBool(false),
-                    "1" => Instruction::PushBool(true),
-                    _ => return Err(format!("invalid boolean at bytecode line {}", bytecode_line)),
-                },
-                "LOAD" => Instruction::Load(argument.parse().map_err(|_| format!("invalid LOAD at bytecode line {}", bytecode_line))?),
-                "STORE" => Instruction::Store(argument.parse().map_err(|_| format!("invalid STORE at bytecode line {}", bytecode_line))?),
-                "ADD" => Instruction::Add, "SUB" => Instruction::Subtract,
-                "MUL" => Instruction::Multiply, "DIV" => Instruction::Divide,
-                "REM" => Instruction::Remainder, "NEG" => Instruction::Negate,
-                "NOT" => Instruction::Not, "EQ" => Instruction::Equal,
-                "NE" => Instruction::NotEqual, "LT" => Instruction::Less,
-                "LE" => Instruction::LessEqual, "GT" => Instruction::Greater,
-                "GE" => Instruction::GreaterEqual, "PRINT" => Instruction::Print,
-                "POP" => Instruction::Pop, "RETURN" => Instruction::Return,
-                "HALT" => Instruction::Halt,
-                _ => return Err(format!("unknown opcode '{}' at bytecode line {}", opcode, bytecode_line)),
-            };
+            let instruction =
+                match opcode {
+                    "PUSH_INT" => Instruction::PushInt(argument.parse().map_err(|_| {
+                        format!("invalid integer at bytecode line {}", bytecode_line)
+                    })?),
+                    "PUSH_TEXT" => Instruction::PushText(
+                        String::from_utf8(decode_hex(argument).map_err(|error| {
+                            format!("invalid text at bytecode line {}: {}", bytecode_line, error)
+                        })?)
+                        .map_err(|_| {
+                            format!("text at bytecode line {} is not UTF-8", bytecode_line)
+                        })?,
+                    ),
+                    "PUSH_BOOL" => match argument {
+                        "0" => Instruction::PushBool(false),
+                        "1" => Instruction::PushBool(true),
+                        _ => {
+                            return Err(format!(
+                                "invalid boolean at bytecode line {}",
+                                bytecode_line
+                            ));
+                        }
+                    },
+                    "LOAD" => {
+                        Instruction::Load(argument.parse().map_err(|_| {
+                            format!("invalid LOAD at bytecode line {}", bytecode_line)
+                        })?)
+                    }
+                    "STORE" => Instruction::Store(argument.parse().map_err(|_| {
+                        format!("invalid STORE at bytecode line {}", bytecode_line)
+                    })?),
+                    "ADD" => Instruction::Add,
+                    "SUB" => Instruction::Subtract,
+                    "MUL" => Instruction::Multiply,
+                    "DIV" => Instruction::Divide,
+                    "REM" => Instruction::Remainder,
+                    "NEG" => Instruction::Negate,
+                    "NOT" => Instruction::Not,
+                    "EQ" => Instruction::Equal,
+                    "NE" => Instruction::NotEqual,
+                    "LT" => Instruction::Less,
+                    "LE" => Instruction::LessEqual,
+                    "GT" => Instruction::Greater,
+                    "GE" => Instruction::GreaterEqual,
+                    "PRINT" => Instruction::Print,
+                    "POP" => Instruction::Pop,
+                    "RETURN" => Instruction::Return,
+                    "HALT" => Instruction::Halt,
+                    _ => {
+                        return Err(format!(
+                            "unknown opcode '{}' at bytecode line {}",
+                            opcode, bytecode_line
+                        ));
+                    }
+                };
             instructions.push(instruction);
             if instructions.len() > MAX_INSTRUCTIONS {
                 return Err("bytecode instruction count exceeds the runtime limit".to_string());
             }
         }
-        let bytecode = Self { local_count, instructions };
+        let bytecode = Self {
+            local_count,
+            instructions,
+        };
         bytecode.verify()?;
         Ok(bytecode)
     }
@@ -758,18 +1101,28 @@ fn decode_hex(value: &str) -> Result<Vec<u8>, String> {
     }
     let mut output = Vec::with_capacity(pairs.len());
     for pair in pairs {
-        let high = (pair[0] as char).to_digit(16).ok_or_else(|| "non-hexadecimal character".to_string())?;
-        let low = (pair[1] as char).to_digit(16).ok_or_else(|| "non-hexadecimal character".to_string())?;
+        let high = (pair[0] as char)
+            .to_digit(16)
+            .ok_or_else(|| "non-hexadecimal character".to_string())?;
+        let low = (pair[1] as char)
+            .to_digit(16)
+            .ok_or_else(|| "non-hexadecimal character".to_string())?;
         output.push(((high << 4) | low) as u8);
     }
     Ok(output)
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum Value { Int(i64), Text(String), Bool(bool) }
+enum Value {
+    Int(i64),
+    Text(String),
+    Bool(bool),
+}
 
 fn pop_value(stack: &mut Vec<Value>) -> Result<Value, String> {
-    stack.pop().ok_or_else(|| "runtime stack underflow".to_string())
+    stack
+        .pop()
+        .ok_or_else(|| "runtime stack underflow".to_string())
 }
 fn pop_int(stack: &mut Vec<Value>) -> Result<i64, String> {
     match pop_value(stack)? {
@@ -788,45 +1141,77 @@ pub fn execute<W: Write>(bytecode: &Bytecode, output: &mut W) -> Result<(), Stri
             Instruction::PushText(value) => stack.push(Value::Text(value.clone())),
             Instruction::PushBool(value) => stack.push(Value::Bool(*value)),
             Instruction::Load(slot) => {
-                let value = locals.get(*slot as usize).and_then(Option::as_ref).cloned()
-                    .ok_or_else(|| format!("read of uninitialized or invalid local slot {}", slot))?;
+                let value = locals
+                    .get(*slot as usize)
+                    .and_then(Option::as_ref)
+                    .cloned()
+                    .ok_or_else(|| {
+                        format!("read of uninitialized or invalid local slot {}", slot)
+                    })?;
                 stack.push(value);
             }
             Instruction::Store(slot) => {
                 let value = pop_value(&mut stack)?;
-                let destination = locals.get_mut(*slot as usize)
+                let destination = locals
+                    .get_mut(*slot as usize)
                     .ok_or_else(|| format!("invalid local slot {}", slot))?;
                 *destination = Some(value);
             }
             Instruction::Add => {
-                let r = pop_int(&mut stack)?; let l = pop_int(&mut stack)?;
-                stack.push(Value::Int(l.checked_add(r).ok_or_else(|| "integer overflow in '+'".to_string())?));
+                let r = pop_int(&mut stack)?;
+                let l = pop_int(&mut stack)?;
+                stack.push(Value::Int(
+                    l.checked_add(r)
+                        .ok_or_else(|| "integer overflow in '+'".to_string())?,
+                ));
             }
             Instruction::Subtract => {
-                let r = pop_int(&mut stack)?; let l = pop_int(&mut stack)?;
-                stack.push(Value::Int(l.checked_sub(r).ok_or_else(|| "integer overflow in '-'".to_string())?));
+                let r = pop_int(&mut stack)?;
+                let l = pop_int(&mut stack)?;
+                stack.push(Value::Int(
+                    l.checked_sub(r)
+                        .ok_or_else(|| "integer overflow in '-'".to_string())?,
+                ));
             }
             Instruction::Multiply => {
-                let r = pop_int(&mut stack)?; let l = pop_int(&mut stack)?;
-                stack.push(Value::Int(l.checked_mul(r).ok_or_else(|| "integer overflow in '*'".to_string())?));
+                let r = pop_int(&mut stack)?;
+                let l = pop_int(&mut stack)?;
+                stack.push(Value::Int(
+                    l.checked_mul(r)
+                        .ok_or_else(|| "integer overflow in '*'".to_string())?,
+                ));
             }
             Instruction::Divide => {
-                let r = pop_int(&mut stack)?; let l = pop_int(&mut stack)?;
+                let r = pop_int(&mut stack)?;
+                let l = pop_int(&mut stack)?;
                 let result = l.checked_div(r).ok_or_else(|| {
-                    if r == 0 { "division by zero".to_string() } else { "integer overflow in '/'".to_string() }
+                    if r == 0 {
+                        "division by zero".to_string()
+                    } else {
+                        "integer overflow in '/'".to_string()
+                    }
                 })?;
                 stack.push(Value::Int(result));
             }
             Instruction::Remainder => {
-                let r = pop_int(&mut stack)?; let l = pop_int(&mut stack)?;
+                let r = pop_int(&mut stack)?;
+                let l = pop_int(&mut stack)?;
                 let result = l.checked_rem(r).ok_or_else(|| {
-                    if r == 0 { "remainder by zero".to_string() } else { "integer overflow in '%'".to_string() }
+                    if r == 0 {
+                        "remainder by zero".to_string()
+                    } else {
+                        "integer overflow in '%'".to_string()
+                    }
                 })?;
                 stack.push(Value::Int(result));
             }
             Instruction::Negate => {
                 let value = pop_int(&mut stack)?;
-                stack.push(Value::Int(value.checked_neg().ok_or_else(|| "integer overflow in unary '-'".to_string())?));
+                stack.push(Value::Int(
+                    value
+                        .checked_neg()
+                        .ok_or_else(|| "integer overflow in unary '-'".to_string())?,
+                ));
             }
             Instruction::Not => match pop_value(&mut stack)? {
                 Value::Bool(value) => stack.push(Value::Bool(!value)),
@@ -836,9 +1221,16 @@ pub fn execute<W: Write>(bytecode: &Bytecode, output: &mut W) -> Result<(), Stri
                 let right = pop_value(&mut stack)?;
                 let left = pop_value(&mut stack)?;
                 let equal = left == right;
-                stack.push(Value::Bool(if matches!(instruction, Instruction::Equal) { equal } else { !equal }));
+                stack.push(Value::Bool(if matches!(instruction, Instruction::Equal) {
+                    equal
+                } else {
+                    !equal
+                }));
             }
-            Instruction::Less | Instruction::LessEqual | Instruction::Greater | Instruction::GreaterEqual => {
+            Instruction::Less
+            | Instruction::LessEqual
+            | Instruction::Greater
+            | Instruction::GreaterEqual => {
                 let right = pop_int(&mut stack)?;
                 let left = pop_int(&mut stack)?;
                 let result = match instruction {
@@ -855,15 +1247,17 @@ pub fn execute<W: Write>(bytecode: &Bytecode, output: &mut W) -> Result<(), Stri
                     Value::Int(value) => writeln!(output, "{}", value),
                     Value::Text(value) => writeln!(output, "{}", value),
                     Value::Bool(value) => writeln!(output, "{}", value),
-                }.map_err(|error| format!("output error: {}", error))?;
+                }
+                .map_err(|error| format!("output error: {}", error))?;
             }
-            Instruction::Pop => { pop_value(&mut stack)?; }
+            Instruction::Pop => {
+                pop_value(&mut stack)?;
+            }
             Instruction::Return | Instruction::Halt => return Ok(()),
         }
     }
     Ok(())
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -914,21 +1308,24 @@ mod tests {
     #[test]
     fn rejects_assignment_to_immutable_binding() {
         let error = compile_source("fn main() { let answer = 42; answer = 7; }")
-            .unwrap_err().to_string();
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("immutable"));
     }
 
     #[test]
     fn rejects_unknown_variables() {
         let error = compile_source("fn main() { io::println(missing); }")
-            .unwrap_err().to_string();
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("unknown variable"));
     }
 
     #[test]
     fn rejects_mixed_type_arithmetic() {
         let error = compile_source(r#"fn main() { let bad = "text" + 1; }"#)
-            .unwrap_err().to_string();
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("does not support operands"));
     }
 
@@ -941,7 +1338,8 @@ mod tests {
 
     #[test]
     fn bytecode_round_trip_preserves_program() {
-        let bytecode = compile_source(r#"use std::io; fn main() { io::println("round trip"); }"#).unwrap();
+        let bytecode =
+            compile_source(r#"use std::io; fn main() { io::println("round trip"); }"#).unwrap();
         let decoded = Bytecode::deserialize(&bytecode.serialize()).unwrap();
         let mut output = Vec::new();
         execute(&decoded, &mut output).unwrap();
@@ -951,7 +1349,8 @@ mod tests {
     #[test]
     fn rejects_unterminated_strings() {
         let error = compile_source(r#"fn main() { io::println("unfinished); }"#)
-            .unwrap_err().to_string();
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("unterminated string"));
     }
 
@@ -975,11 +1374,7 @@ mod tests {
     fn rejects_invalid_local_slots_before_execution() {
         let bytecode = Bytecode {
             local_count: 1,
-            instructions: vec![
-                Instruction::Load(1),
-                Instruction::Print,
-                Instruction::Halt,
-            ],
+            instructions: vec![Instruction::Load(1), Instruction::Print, Instruction::Halt],
         };
         let error = bytecode.verify().unwrap_err();
         assert!(error.contains("invalid local slot"));
@@ -989,10 +1384,7 @@ mod tests {
     fn rejects_instructions_after_terminal_opcode() {
         let bytecode = Bytecode {
             local_count: 0,
-            instructions: vec![
-                Instruction::Halt,
-                Instruction::PushInt(1),
-            ],
+            instructions: vec![Instruction::Halt, Instruction::PushInt(1)],
         };
         let error = bytecode.verify().unwrap_err();
         assert!(error.contains("after a terminal instruction"));
@@ -1021,4 +1413,3 @@ mod tests {
         assert_eq!(run_source(source).unwrap(), "before\n");
     }
 }
-
