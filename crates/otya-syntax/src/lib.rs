@@ -139,9 +139,7 @@ impl Expression {
         match self {
             Self::Name(path) => path.span,
             Self::Number(_, span) | Self::Text(_, span) | Self::Bool(_, span) => *span,
-            Self::Call { span, .. }
-            | Self::Unary { span, .. }
-            | Self::Binary { span, .. } => *span,
+            Self::Call { span, .. } | Self::Unary { span, .. } | Self::Binary { span, .. } => *span,
         }
     }
 }
@@ -604,8 +602,7 @@ impl Parser {
         if !self.check(&TokenKind::RParen) {
             loop {
                 let parameter_start = self.current().span;
-                let (parameter_name, _) =
-                    self.expect_identifier("expected a parameter name")?;
+                let (parameter_name, _) = self.expect_identifier("expected a parameter name")?;
                 self.expect(TokenKind::Colon)?;
                 let value_type = self.parse_path()?;
                 let parameter_span = merge_spans(parameter_start, value_type.span);
@@ -1013,7 +1010,10 @@ fn main() {
         let program = parse(HELLO).expect("hello.ot should parse");
 
         assert_eq!(
-            program.module.as_ref().map(|module| module.segments.as_slice()),
+            program
+                .module
+                .as_ref()
+                .map(|module| module.segments.as_slice()),
             Some(&["hello".to_string()][..])
         );
         assert_eq!(program.imports.len(), 1);
@@ -1024,7 +1024,10 @@ fn main() {
 
         match &program.functions[0].body.statements[0] {
             Statement::Expression {
-                value: Expression::Call { callee, arguments, .. },
+                value:
+                    Expression::Call {
+                        callee, arguments, ..
+                    },
                 ..
             } => {
                 assert!(matches!(
@@ -1069,7 +1072,10 @@ fn count() -> I32 {
         ));
         assert!(matches!(
             program.functions[0].body.statements[2],
-            Statement::If { else_branch: Some(_), .. }
+            Statement::If {
+                else_branch: Some(_),
+                ..
+            }
         ));
     }
 
@@ -1080,7 +1086,9 @@ fn count() -> I32 {
         let statement = &program.functions[0].body.statements[0];
 
         let Statement::Return {
-            value: Some(Expression::Binary { operator, right, .. }),
+            value: Some(Expression::Binary {
+                operator, right, ..
+            }),
             ..
         } = statement
         else {
@@ -1127,8 +1135,8 @@ fn count() -> I32 {
 
     #[test]
     fn rejects_missing_statement_terminator() {
-        let error = parse("fn main() { let value = 1 }")
-            .expect_err("a let statement requires a semicolon");
+        let error =
+            parse("fn main() { let value = 1 }").expect_err("a let statement requires a semicolon");
 
         assert!(error.message.contains("expected semicolon"));
     }
