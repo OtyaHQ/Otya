@@ -27,6 +27,12 @@ The engine does not silently create a central Otya service or send customer data
 
 **One installation can manage many projects.** An individual developer or company can install Otya once, create workspaces, register multiple applications and deployment components, and explicitly grant selected projects access to shared capabilities. The operator gets one local management plane for inventory, configuration, secrets grants, deployments, health, backups and audit, while each application keeps its own source, data authority, authorization, runtime and release lifecycle. This is local/operator-controlled management, not a global Otya-hosted service or a cross-customer tenant pool. See [Multi-project operator architecture](docs/MULTI_PROJECT_OPERATOR_ARCHITECTURE.md).
 
+## Native Otya language (.ot)
+
+Otya includes a native language and compiler as part of the same platform. The language is for building Otya applications, services, modules, automation and connected digital workflows; it is not intended to replace existing languages or force existing products to be rewritten. Rust remains the bootstrap implementation language, and Python, TypeScript, Dart and other ecosystems can integrate through SDKs and versioned APIs.
+
+The first Rust bootstrap compiler can check, build and run a deliberately small .ot subset. It is experimental: multiple functions, complete module resolution, the final runtime backend, Engine capability calls and a production sandbox are not yet implemented. See [Otya Language 0.1](docs/OTYA_LANGUAGE_V0_1.md) and the [executable language example](examples/language/hello.ot).
+ 
 ## Applications and websites built on Otya
 
 Otya is the foundation developers build on, not one monolithic application. The experimental `otya-engine-sdk` introduces application manifests, API routes, host-supplied authentication context and capability checks. The example catalog application and its responsive website demonstrate how a separate frontend calls an Otya-powered API. The example is stateless demonstration data, not a production commerce system. See [Applications on Otya](docs/APPLICATIONS_ON_OTYA.md), [example catalog app](examples/catalog-app/README.md) and [Cloudflare Worker host adapter](platforms/cloudflare-worker/README.md).
@@ -94,7 +100,7 @@ Generic HTTP, signed webhooks, SMTP and S3-compatible storage are additional ada
 - Not a cloud provider, hosted database or storage vendor. Otya can run local services and manage resources in accounts the operator owns.
 - Not a replacement for Linux or the operator's operating system.
 - Not a shared, Otya-hosted identity provider; each installation may run its own private identity service.
-- Not a programming language, compiler or language runtime.
+- Not a replacement operating system or a drop-in replacement for Python, Rust, TypeScript or other language ecosystems. Otya includes its own native .ot language and toolchain for building programs that use the Otya Engine and its explicitly granted capabilities.
 - Not a guarantee that third-party APIs, providers or operator infrastructure are available or compliant.
 
 ## Development status
@@ -120,6 +126,7 @@ Repository visibility does not by itself grant permission to reuse, redistribute
 ## Start here
 
 - [Engine architecture](docs/ARCHITECTURE.md)
+- [Otya Language 0.1 and bootstrap compiler](docs/OTYA_LANGUAGE_V0_1.md)
 - [Otya brand and product identity](docs/BRAND_AND_PRODUCT_IDENTITY.md)
 - [Bring-your-own-infrastructure provider connections](docs/BYI_PROVIDER_CONNECTIONS.md)
 - [Otya brand and product identity](docs/BRAND_AND_PRODUCT_IDENTITY.md)
