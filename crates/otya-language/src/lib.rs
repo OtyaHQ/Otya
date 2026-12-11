@@ -1095,12 +1095,12 @@ fn encode_hex(bytes: &[u8]) -> String {
 }
 
 fn decode_hex(value: &str) -> Result<Vec<u8>, String> {
-    let (pairs, remainder) = value.as_bytes().as_chunks::<2>();
-    if !remainder.is_empty() {
+    let mut pairs = value.as_bytes().chunks_exact(2);
+    if !pairs.remainder().is_empty() {
         return Err("hex text must have an even number of characters".to_string());
     }
     let mut output = Vec::with_capacity(pairs.len());
-    for pair in pairs {
+    for pair in &mut pairs {
         let high = (pair[0] as char)
             .to_digit(16)
             .ok_or_else(|| "non-hexadecimal character".to_string())?;
