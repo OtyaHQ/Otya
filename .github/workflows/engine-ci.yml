@@ -55,6 +55,9 @@ jobs:
           control_output="$(cargo run --quiet -p otya-language -- run examples/language/control_flow.ot)"
           test "$control_output" = "$(printf '0\none\n2')"
           cargo run --quiet -p otya-language -- check examples/language/control_flow.ot
+          function_output="$(cargo run --quiet -p otya-language -- run examples/language/functions.ot)"
+          test "$function_output" = "$(printf 'Otya\n3')"
+          cargo run --quiet -p otya-language -- check examples/language/functions.ot
 
       - name: CLI local diagnostics smoke tests
         run: |
