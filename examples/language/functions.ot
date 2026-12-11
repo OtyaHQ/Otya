@@ -6,6 +6,8 @@ fn main() {
     let name: Text = "Otya";
     announce(name);
     report(3, true);
+    let total: I32 = add(100, multiply(2, 25));
+    io::println(total);
 }
 
 fn announce(value: Text) {
@@ -16,4 +18,12 @@ fn report(count: I32, enabled: Bool) {
     if enabled {
         io::println(count);
     }
+}
+
+fn add(left: I32, right: I32) -> I32 {
+    return left + right;
+}
+
+fn multiply(left: I32, right: I32) -> I32 {
+    return left * right;
 }
