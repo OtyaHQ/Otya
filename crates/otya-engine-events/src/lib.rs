@@ -830,7 +830,9 @@ mod sqlite_integration_tests {
                 8,
             )
             .expect("event should be staged in the same transaction");
-            transaction.commit().expect("combined transaction should commit");
+            transaction
+                .commit()
+                .expect("combined transaction should commit");
         }
 
         {
@@ -847,7 +849,9 @@ mod sqlite_integration_tests {
             assert_eq!(record.status(), DeliveryStatus::Pending);
             assert_eq!(record.attempts(), 0);
 
-            let mut transaction = store.begin().expect("verification transaction should begin");
+            let mut transaction = store
+                .begin()
+                .expect("verification transaction should begin");
             assert_eq!(
                 transaction
                     .get("opoint.sales", b"sale-001")
@@ -904,7 +908,9 @@ mod sqlite_integration_tests {
                     .expect("event read should succeed")
                     .is_none()
             );
-            let mut transaction = store.begin().expect("verification transaction should begin");
+            let mut transaction = store
+                .begin()
+                .expect("verification transaction should begin");
             assert_eq!(
                 transaction
                     .get("opoint.sales", b"sale-rollback")
