@@ -173,19 +173,22 @@ impl From<IdempotencyKey> for String {
 }
 
 fn validate_stable_identifier(field: &'static str, value: &str) -> Result<(), ContractError> {
-    if value.is_empty()
-        || value.len() > MAX_IDENTIFIER_BYTES
-        || !value.is_ascii()
-        || value.starts_with(['.', '-', '_', ':'])
-        || value.ends_with(['.', '-', '_', ':'])
-        || value.contains("..")
-        || value.contains("--")
-        || value.contains("__")
-        || value.contains("::")
-        || !value
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b':'))
-    {
+    if value.is_empty() || value.len() > MAX_IDENTIFIER_BYTES || !value.is_ascii() {
+        return Err(ContractError::InvalidIdentifier(field));
+    }
+
+    let mut previous_separator = true;
+    for byte in value.bytes() {
+        let separator = matches!(byte, b'.' | b'_' | b'-' | b':');
+        if separator && previous_separator {
+            return Err(ContractError::InvalidIdentifier(field));
+        }
+        if !separator && !byte.is_ascii_alphanumeric() {
+            return Err(ContractError::InvalidIdentifier(field));
+        }
+        previous_separator = separator;
+    }
+    if previous_separator {
         return Err(ContractError::InvalidIdentifier(field));
     }
     Ok(())
@@ -312,11 +315,7 @@ impl ExecutionContext {
         })
     }
 
-    pub fn validate_for(
-        &self,
-        expected_audience: &ComponentId,
-        required_capabilities: &[CapabilityId],
-    ) -> Result<(), ContractError> {
+    pub fn validate(&self) -> Result<(), ContractError> {
         if self.contract_version != EXECUTION_CONTEXT_VERSION {
             return Err(ContractError::UnsupportedVersion {
                 family: "execution_context",
@@ -324,6 +323,21 @@ impl ExecutionContext {
                 supported: u32::from(EXECUTION_CONTEXT_VERSION),
             });
         }
+        let mut seen = BTreeSet::new();
+        for capability in &self.capabilities {
+            if !seen.insert(capability) {
+                return Err(ContractError::DuplicateCapability(capability.as_str().to_owned()));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn validate_for(
+        &self,
+        expected_audience: &ComponentId,
+        required_capabilities: &[CapabilityId],
+    ) -> Result<(), ContractError> {
+        self.validate()?;
         if &self.audience != expected_audience {
             return Err(ContractError::AudienceMismatch);
         }
@@ -423,6 +437,10 @@ impl ResourceRef {
             resource_id: ResourceId::new(resource_id)?,
         })
     }
+
+    pub fn validate(&self) -> Result<(), ContractError> {
+        validate_dotted_identifier("resource type", &self.resource_type, MAX_EVENT_TYPE_BYTES)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -496,6 +514,17 @@ impl AuditRecord {
                 received: u32::from(self.record_version),
                 supported: u32::from(AUDIT_RECORD_VERSION),
             });
+        }
+        self.target.validate()?;
+        if self.reason_code.as_ref().is_some_and(|reason| {
+            reason.is_empty()
+                || reason.len() > MAX_AUDIT_REASON_BYTES
+                || !reason.is_ascii()
+                || reason
+                    .bytes()
+                    .any(|byte| byte.is_ascii_control() || byte.is_ascii_whitespace())
+        }) {
+            return Err(ContractError::InvalidField("audit reason code"));
         }
         Ok(())
     }
@@ -574,6 +603,8 @@ pub enum ContractError {
     AudienceMismatch,
     #[error("execution context is missing required capability: {0}")]
     MissingCapability(String),
+    #[error("execution context contains duplicate capability: {0}")]
+    DuplicateCapability(String),
     #[error("event payload could not be serialized")]
     PayloadSerialization,
     #[error("event payload is {actual} bytes; maximum is {maximum}")]
@@ -641,6 +672,36 @@ mod tests {
                 &[CapabilityId::new("opoint.payments.refund").unwrap()]
             ),
             Err(ContractError::MissingCapability(_))
+        ));
+    }
+
+    #[test]
+    fn deserialized_execution_context_rejects_duplicate_grants() {
+        let mut context = execution_context();
+        context.capabilities.push(CapabilityId::new("opoint.sales.create").unwrap());
+        assert!(matches!(
+            context.validate(),
+            Err(ContractError::DuplicateCapability(_))
+        ));
+    }
+
+    #[test]
+    fn deserialized_audit_records_validate_nested_resource_fields() {
+        let mut record = AuditRecord::new(
+            "audit-0002",
+            2,
+            Actor::person("3id35189").unwrap(),
+            "opoint.sale.approve",
+            ResourceRef::new("opoint.sale", "sale-009").unwrap(),
+            AuditOutcome::Succeeded,
+            "req-0003",
+            None,
+        )
+        .unwrap();
+        record.target.resource_type = "opoint..sale".to_owned();
+        assert!(matches!(
+            record.validate(),
+            Err(ContractError::InvalidIdentifier("resource type"))
         ));
     }
 
