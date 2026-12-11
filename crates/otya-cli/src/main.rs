@@ -5,8 +5,8 @@ use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
 
-use otya_syntax::parse;
 use otya_semantics::check;
+use otya_syntax::parse;
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = env::args().skip(1).collect();
@@ -49,31 +49,29 @@ fn check_file(file_name: &str) -> ExitCode {
     };
 
     match parse(&source) {
-        Ok(program) => {
-            match check(&program) {
-                Ok(()) => {
-                    println!(
-                        "{file_name}: check OK ({} function(s), {} import(s))",
-                        program.functions.len(),
-                        program.imports.len()
-                    );
-                    ExitCode::SUCCESS
-                }
-                Err(diagnostics) => {
-                    for diagnostic in diagnostics {
-                        let line_number = diagnostic.span.line.max(1);
-                        let column_number = diagnostic.span.column.max(1);
-                        let source_line = source.lines().nth(line_number - 1).unwrap_or("");
-                        eprintln!("error: {}", diagnostic.message);
-                        eprintln!(" --> {file_name}:{line_number}:{column_number}");
-                        eprintln!("  |");
-                        eprintln!("{line_number:>3} | {source_line}");
-                        eprintln!("  | {}^", " ".repeat(column_number - 1));
-                    }
-                    ExitCode::FAILURE
-                }
+        Ok(program) => match check(&program) {
+            Ok(()) => {
+                println!(
+                    "{file_name}: check OK ({} function(s), {} import(s))",
+                    program.functions.len(),
+                    program.imports.len()
+                );
+                ExitCode::SUCCESS
             }
-        }
+            Err(diagnostics) => {
+                for diagnostic in diagnostics {
+                    let line_number = diagnostic.span.line.max(1);
+                    let column_number = diagnostic.span.column.max(1);
+                    let source_line = source.lines().nth(line_number - 1).unwrap_or("");
+                    eprintln!("error: {}", diagnostic.message);
+                    eprintln!(" --> {file_name}:{line_number}:{column_number}");
+                    eprintln!("  |");
+                    eprintln!("{line_number:>3} | {source_line}");
+                    eprintln!("  | {}^", " ".repeat(column_number - 1));
+                }
+                ExitCode::FAILURE
+            }
+        },
         Err(diagnostic) => {
             let line_number = diagnostic.span.line.max(1);
             let column_number = diagnostic.span.column.max(1);

@@ -12,7 +12,16 @@ use otya_syntax::{
 /// Types supported by the initial Otya checker.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Type {
-    I32, I64, U32, U64, F32, F64, Bool, Text, Unit, Error,
+    I32,
+    I64,
+    U32,
+    U64,
+    F32,
+    F64,
+    Bool,
+    Text,
+    Unit,
+    Error,
 }
 
 impl Type {
@@ -28,9 +37,15 @@ impl Type {
 impl std::fmt::Display for Type {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let name = match self {
-            Self::I32 => "I32", Self::I64 => "I64", Self::U32 => "U32",
-            Self::U64 => "U64", Self::F32 => "F32", Self::F64 => "F64",
-            Self::Bool => "Bool", Self::Text => "Text", Self::Unit => "Unit",
+            Self::I32 => "I32",
+            Self::I64 => "I64",
+            Self::U32 => "U32",
+            Self::U64 => "U64",
+            Self::F32 => "F32",
+            Self::F64 => "F64",
+            Self::Bool => "Bool",
+            Self::Text => "Text",
+            Self::Unit => "Unit",
             Self::Error => "<error>",
         };
         formatter.write_str(name)
@@ -68,7 +83,9 @@ struct Checker {
 
 impl Checker {
     fn new(program: &Program) -> Self {
-        let has_io_import = program.imports.iter()
+        let has_io_import = program
+            .imports
+            .iter()
             .any(|path| path.segments == ["std", "io"] || path.segments == ["io"]);
         Self {
             signatures: HashMap::new(),
@@ -87,14 +104,24 @@ impl Checker {
 
         if let Some(main) = self.signatures.get("main") {
             if !main.parameters.is_empty() {
-                self.error("the entry function main must not take parameters in this target", main.span);
+                self.error(
+                    "the entry function main must not take parameters in this target",
+                    main.span,
+                );
             }
             if main.return_type != Type::Unit {
-                self.error("the entry function main must return Unit in this target", main.span);
+                self.error(
+                    "the entry function main must return Unit in this target",
+                    main.span,
+                );
             }
         }
 
-        if self.diagnostics.is_empty() { Ok(()) } else { Err(self.diagnostics) }
+        if self.diagnostics.is_empty() {
+            Ok(())
+        } else {
+            Err(self.diagnostics)
+        }
     }
 
     fn collect_signatures(&mut self, program: &Program) {
@@ -116,9 +143,14 @@ impl Checker {
                 continue;
             }
 
-            self.signatures.insert(function.name.clone(), FunctionSignature {
-                parameters, return_type, span: function.span,
-            });
+            self.signatures.insert(
+                function.name.clone(),
+                FunctionSignature {
+                    parameters,
+                    return_type,
+                    span: function.span,
+                },
+            );
         }
     }
 
@@ -128,9 +160,15 @@ impl Checker {
             return Type::Error;
         }
         match path.segments[0].as_str() {
-            "I32" => Type::I32, "I64" => Type::I64, "U32" => Type::U32,
-            "U64" => Type::U64, "F32" => Type::F32, "F64" => Type::F64,
-            "Bool" => Type::Bool, "Text" => Type::Text, "Unit" => Type::Unit,
+            "I32" => Type::I32,
+            "I64" => Type::I64,
+            "U32" => Type::U32,
+            "U64" => Type::U64,
+            "F32" => Type::F32,
+            "F64" => Type::F64,
+            "Bool" => Type::Bool,
+            "Text" => Type::Text,
+            "Unit" => Type::Unit,
             name => {
                 self.error(format!("unknown type {name}"), path.span);
                 Type::Error
@@ -139,28 +177,40 @@ impl Checker {
     }
 
     fn check_function(&mut self, function: &Function) {
-        let Some(signature) = self.signatures.get(&function.name).cloned() else { return; };
+        let Some(signature) = self.signatures.get(&function.name).cloned() else {
+            return;
+        };
         self.current_return_type = signature.return_type;
         self.scopes.clear();
         self.scopes.push(HashMap::new());
 
         for (parameter, parameter_type) in function.parameters.iter().zip(signature.parameters) {
-            self.insert_binding(parameter.name.clone(), Binding {
-                value_type: parameter_type, mutable: false,
-            }, parameter.span);
+            self.insert_binding(
+                parameter.name.clone(),
+                Binding {
+                    value_type: parameter_type,
+                    mutable: false,
+                },
+                parameter.span,
+            );
         }
 
         let definitely_returns = self.check_block(&function.body, false);
         if self.current_return_type != Type::Unit && !definitely_returns {
             self.error(
-                format!("function {} must return {} on every path", function.name, self.current_return_type),
+                format!(
+                    "function {} must return {} on every path",
+                    function.name, self.current_return_type
+                ),
                 function.body.span,
             );
         }
     }
 
     fn check_block(&mut self, block: &Block, create_scope: bool) -> bool {
-        if create_scope { self.scopes.push(HashMap::new()); }
+        if create_scope {
+            self.scopes.push(HashMap::new());
+        }
         let mut definitely_returns = false;
 
         for statement in &block.statements {
@@ -171,19 +221,32 @@ impl Checker {
             definitely_returns = self.check_statement(statement);
         }
 
-        if create_scope { self.scopes.pop(); }
+        if create_scope {
+            self.scopes.pop();
+        }
         definitely_returns
     }
 
     fn check_statement(&mut self, statement: &Statement) -> bool {
         match statement {
-            Statement::Let { name, mutable, value_type, value, span } => {
+            Statement::Let {
+                name,
+                mutable,
+                value_type,
+                value,
+                span,
+            } => {
                 let annotation = value_type.as_ref().map(|path| self.resolve_type(path));
                 let inferred = self.check_expression(value, annotation.as_ref());
                 let final_type = annotation.unwrap_or(inferred);
-                self.insert_binding(name.clone(), Binding {
-                    value_type: final_type, mutable: *mutable,
-                }, *span);
+                self.insert_binding(
+                    name.clone(),
+                    Binding {
+                        value_type: final_type,
+                        mutable: *mutable,
+                    },
+                    *span,
+                );
                 false
             }
             Statement::Assignment { target, value, .. } => {
@@ -203,7 +266,10 @@ impl Checker {
                         }
                         let actual = self.check_expression(value, Some(&binding.value_type));
                         self.expect_type(
-                            binding.value_type, actual, value.span(), "assignment value",
+                            binding.value_type,
+                            actual,
+                            value.span(),
+                            "assignment value",
                         );
                     }
                     None => {
@@ -218,14 +284,22 @@ impl Checker {
                     Some(expression) => {
                         let expected = self.current_return_type.clone();
                         let actual = self.check_expression(expression, Some(&expected));
-                        self.expect_type(expected.clone(), actual, expression.span(), "return value");
+                        self.expect_type(
+                            expected.clone(),
+                            actual,
+                            expression.span(),
+                            "return value",
+                        );
                         if expected == Type::Unit {
                             self.error("a Unit function cannot return a value", expression.span());
                         }
                     }
                     None if self.current_return_type != Type::Unit => {
                         self.error(
-                            format!("return value of type {} is required", self.current_return_type),
+                            format!(
+                                "return value of type {} is required",
+                                self.current_return_type
+                            ),
                             *span,
                         );
                     }
@@ -237,18 +311,31 @@ impl Checker {
                 self.check_expression(value, None);
                 false
             }
-            Statement::If { condition, then_branch, else_branch, .. } => {
+            Statement::If {
+                condition,
+                then_branch,
+                else_branch,
+                ..
+            } => {
                 let condition_type = self.check_expression(condition, Some(&Type::Bool));
                 self.expect_type(Type::Bool, condition_type, condition.span(), "if condition");
                 let then_returns = self.check_block(then_branch, true);
-                let else_returns = else_branch.as_ref()
+                let else_returns = else_branch
+                    .as_ref()
                     .map(|branch| self.check_statement(branch))
                     .unwrap_or(false);
                 then_returns && else_returns
             }
-            Statement::While { condition, body, .. } => {
+            Statement::While {
+                condition, body, ..
+            } => {
                 let condition_type = self.check_expression(condition, Some(&Type::Bool));
-                self.expect_type(Type::Bool, condition_type, condition.span(), "while condition");
+                self.expect_type(
+                    Type::Bool,
+                    condition_type,
+                    condition.span(),
+                    "while condition",
+                );
                 self.check_block(body, true);
                 false
             }
@@ -289,8 +376,16 @@ impl Checker {
             }
             Expression::Text(_, _) => Type::Text,
             Expression::Bool(_, _) => Type::Bool,
-            Expression::Call { callee, arguments, span } => self.check_call(callee, arguments, *span),
-            Expression::Unary { operator, operand, span } => {
+            Expression::Call {
+                callee,
+                arguments,
+                span,
+            } => self.check_call(callee, arguments, *span),
+            Expression::Unary {
+                operator,
+                operand,
+                span,
+            } => {
                 let operand_type = self.check_expression(operand, None);
                 match operator {
                     UnaryOperator::Negate if operand_type.is_numeric() => operand_type,
@@ -303,12 +398,20 @@ impl Checker {
                         Type::Error
                     }
                     UnaryOperator::Not => {
-                        self.error(format!("unary not requires Bool, found {operand_type}"), *span);
+                        self.error(
+                            format!("unary not requires Bool, found {operand_type}"),
+                            *span,
+                        );
                         Type::Error
                     }
                 }
             }
-            Expression::Binary { left, operator, right, span } => {
+            Expression::Binary {
+                left,
+                operator,
+                right,
+                span,
+            } => {
                 let left_type = self.check_expression(left, None);
                 let right_type = self.check_expression(right, Some(&left_type));
                 self.check_binary_types(*operator, &left_type, &right_type, *span)
@@ -318,16 +421,26 @@ impl Checker {
 
     fn check_call(&mut self, callee: &Expression, arguments: &[Expression], span: Span) -> Type {
         let Expression::Name(path) = callee else {
-            self.error("only named functions can be called in this language version", span);
-            for argument in arguments { self.check_expression(argument, None); }
+            self.error(
+                "only named functions can be called in this language version",
+                span,
+            );
+            for argument in arguments {
+                self.check_expression(argument, None);
+            }
             return Type::Error;
         };
 
         let path_value = path_name(path);
         if self.is_io_print(path) {
             if arguments.len() != 1 {
-                self.error(format!("{path_value} expects exactly one Text argument"), span);
-                for argument in arguments { self.check_expression(argument, None); }
+                self.error(
+                    format!("{path_value} expects exactly one Text argument"),
+                    span,
+                );
+                for argument in arguments {
+                    self.check_expression(argument, None);
+                }
                 return Type::Error;
             }
             let actual = self.check_expression(&arguments[0], Some(&Type::Text));
@@ -337,14 +450,18 @@ impl Checker {
 
         if path.segments.len() != 1 {
             self.error(format!("unknown function {path_value}"), path.span);
-            for argument in arguments { self.check_expression(argument, None); }
+            for argument in arguments {
+                self.check_expression(argument, None);
+            }
             return Type::Error;
         }
 
         let name = &path.segments[0];
         let Some(signature) = self.signatures.get(name).cloned() else {
             self.error(format!("unknown function {name}"), path.span);
-            for argument in arguments { self.check_expression(argument, None); }
+            for argument in arguments {
+                self.check_expression(argument, None);
+            }
             return Type::Error;
         };
 
@@ -352,7 +469,8 @@ impl Checker {
             self.error(
                 format!(
                     "function {name} expects {} argument(s), found {}",
-                    signature.parameters.len(), arguments.len()
+                    signature.parameters.len(),
+                    arguments.len()
                 ),
                 span,
             );
@@ -363,7 +481,10 @@ impl Checker {
             let actual = self.check_expression(argument, expected);
             if let Some(expected) = expected {
                 self.expect_type(
-                    expected.clone(), actual, argument.span(), &format!("argument {}", index + 1),
+                    expected.clone(),
+                    actual,
+                    argument.span(),
+                    &format!("argument {}", index + 1),
                 );
             }
         }
@@ -371,12 +492,18 @@ impl Checker {
     }
 
     fn is_io_print(&mut self, path: &Path) -> bool {
-        let Some(name) = path.segments.last() else { return false; };
-        if name != "print" && name != "println" { return false; }
+        let Some(name) = path.segments.last() else {
+            return false;
+        };
+        if name != "print" && name != "println" {
+            return false;
+        }
 
-        let qualified = path.segments == ["io", name.as_str()]
-            || path.segments == ["std", "io", name.as_str()];
-        if !qualified { return false; }
+        let qualified =
+            path.segments == ["io", name.as_str()] || path.segments == ["std", "io", name.as_str()];
+        if !qualified {
+            return false;
+        }
 
         if !self.has_io_import {
             self.error("the I/O interface requires use std::io;", path.span);
@@ -393,11 +520,15 @@ impl Checker {
         span: Span,
     ) -> Type {
         use BinaryOperator as Op;
-        if left == &Type::Error || right == &Type::Error { return Type::Error; }
+        if left == &Type::Error || right == &Type::Error {
+            return Type::Error;
+        }
 
         match operator {
             Op::Add | Op::Subtract | Op::Multiply | Op::Divide => {
-                if left == right && left.is_numeric() { left.clone() } else {
+                if left == right && left.is_numeric() {
+                    left.clone()
+                } else {
                     self.error(
                         format!("arithmetic operator requires matching numeric types, found {left} and {right}"),
                         span,
@@ -406,19 +537,30 @@ impl Checker {
                 }
             }
             Op::And | Op::Or => {
-                if left == &Type::Bool && right == &Type::Bool { Type::Bool } else {
-                    self.error(format!("logical operator requires Bool operands, found {left} and {right}"), span);
+                if left == &Type::Bool && right == &Type::Bool {
+                    Type::Bool
+                } else {
+                    self.error(
+                        format!(
+                            "logical operator requires Bool operands, found {left} and {right}"
+                        ),
+                        span,
+                    );
                     Type::Error
                 }
             }
             Op::Equal | Op::NotEqual => {
-                if left == right { Type::Bool } else {
+                if left == right {
+                    Type::Bool
+                } else {
                     self.error(format!("cannot compare {left} with {right}"), span);
                     Type::Error
                 }
             }
             Op::Less | Op::LessEqual | Op::Greater | Op::GreaterEqual => {
-                if left == right && left.is_numeric() { Type::Bool } else {
+                if left == right && left.is_numeric() {
+                    Type::Bool
+                } else {
                     self.error(
                         format!("ordered comparison requires matching numeric types, found {left} and {right}"),
                         span,
@@ -449,12 +591,18 @@ impl Checker {
 
     fn expect_type(&mut self, expected: Type, actual: Type, span: Span, context: &str) {
         if expected != actual && expected != Type::Error && actual != Type::Error {
-            self.error(format!("{context} expects {expected}, found {actual}"), span);
+            self.error(
+                format!("{context} expects {expected}, found {actual}"),
+                span,
+            );
         }
     }
 
     fn insert_binding(&mut self, name: String, binding: Binding, span: Span) {
-        let duplicate = self.scopes.last().is_some_and(|scope| scope.contains_key(&name));
+        let duplicate = self
+            .scopes
+            .last()
+            .is_some_and(|scope| scope.contains_key(&name));
         if duplicate {
             self.error(format!("{name} is already declared in this scope"), span);
             return;
@@ -503,7 +651,8 @@ mod tests {
     fn accepts_documented_hello_program() {
         assert!(checked(
             "module hello; use std::io; fn main() { io::println(\"Hello from Otya!\"); }"
-        ).is_ok());
+        )
+        .is_ok());
     }
 
     #[test]
@@ -516,49 +665,64 @@ mod tests {
     #[test]
     fn rejects_unknown_variables() {
         let errors = checked("fn main() { print(value); }").unwrap_err();
-        assert!(errors.iter().any(|error| error.message.contains("unknown variable value")));
+        assert!(errors
+            .iter()
+            .any(|error| error.message.contains("unknown variable value")));
     }
 
     #[test]
     fn rejects_assignment_to_immutable_binding() {
         let errors = checked("fn main() { let value = 1; value = 2; }").unwrap_err();
-        assert!(errors.iter().any(|error| error.message.contains("immutable binding")));
+        assert!(errors
+            .iter()
+            .any(|error| error.message.contains("immutable binding")));
     }
 
     #[test]
     fn requires_io_import_for_printing() {
         let errors = checked("fn main() { io::println(\"hello\"); }").unwrap_err();
-        assert!(errors.iter().any(|error| error.message.contains("requires use std::io")));
+        assert!(errors
+            .iter()
+            .any(|error| error.message.contains("requires use std::io")));
     }
 
     #[test]
     fn rejects_wrong_argument_types() {
         let errors = checked("use std::io; fn main() { io::println(42); }").unwrap_err();
-        assert!(errors.iter().any(|error| error.message.contains("expects Text")));
+        assert!(errors
+            .iter()
+            .any(|error| error.message.contains("expects Text")));
     }
 
     #[test]
     fn rejects_non_boolean_conditions() {
         let errors = checked("fn main() { if 1 { return; } }").unwrap_err();
-        assert!(errors.iter().any(|error| error.message.contains("if condition expects Bool")));
+        assert!(errors
+            .iter()
+            .any(|error| error.message.contains("if condition expects Bool")));
     }
 
     #[test]
     fn requires_non_unit_functions_to_return_on_every_path() {
         let errors = checked("fn value(flag: Bool) -> I32 { if flag { return 1; } }").unwrap_err();
-        assert!(errors.iter().any(|error| error.message.contains("must return I32 on every path")));
+        assert!(errors
+            .iter()
+            .any(|error| error.message.contains("must return I32 on every path")));
     }
 
     #[test]
     fn accepts_functions_that_return_on_both_if_branches() {
         assert!(checked(
             "fn value(flag: Bool) -> I32 { if flag { return 1; } else { return 2; } } fn main() {}"
-        ).is_ok());
+        )
+        .is_ok());
     }
 
     #[test]
     fn rejects_duplicate_functions() {
         let errors = checked("fn main() {} fn main() {}").unwrap_err();
-        assert!(errors.iter().any(|error| error.message.contains("declared more than once")));
+        assert!(errors
+            .iter()
+            .any(|error| error.message.contains("declared more than once")));
     }
 }
