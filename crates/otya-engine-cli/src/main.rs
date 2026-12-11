@@ -544,7 +544,11 @@ fn run_language_command(command: LanguageCommand) -> Result<(), String> {
             println!("Otya language toolchain");
             println!("compiler: native .ot compiler embedded in the unified Otya CLI");
             println!("runtime: experimental local Otya bytecode VM");
-            println!("host: {} / {}", std::env::consts::OS, std::env::consts::ARCH);
+            println!(
+                "host: {} / {}",
+                std::env::consts::OS,
+                std::env::consts::ARCH
+            );
             println!("Engine capability bridge: not implemented in this bootstrap");
             println!("bytecode: OTBC 3 internal development format; not a stable package");
             Ok(())
@@ -567,7 +571,10 @@ fn resolve_language_source(input: &Path) -> Result<PathBuf, String> {
         return Err(format!("source path '{}' does not exist", input.display()));
     }
     if input.extension().and_then(|extension| extension.to_str()) != Some("ot") {
-        return Err(format!("expected an .ot source file, got '{}'", input.display()));
+        return Err(format!(
+            "expected an .ot source file, got '{}'",
+            input.display()
+        ));
     }
     Ok(input.to_path_buf())
 }
@@ -604,9 +611,9 @@ fn language_output_path(source: &Path) -> PathBuf {
 
 fn create_language_project(name: &str) -> Result<(), String> {
     if name.is_empty()
-        || !name
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || character == '-' || character == '_')
+        || !name.chars().all(|character| {
+            character.is_ascii_alphanumeric() || character == '-' || character == '_'
+        })
     {
         return Err("project name must contain only letters, numbers, '-' or '_'".to_string());
     }
