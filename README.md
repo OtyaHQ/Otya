@@ -50,6 +50,8 @@ otya lang doctor
 This is part of the same `otya` command surface used for Engine operations. See [Otya Language 0.1](docs/OTYA_LANGUAGE_V0_1.md), the [basic example](examples/language/hello.ot), and the [typed-functions example](examples/language/functions.ot).
  
 Otya now has a shared, versioned cross-product contract library for capability IDs, trusted service context, event envelopes, audit records and safe service errors. The application SDK, module registry and worker supervisor use the same capability identifier rules. This is a contract foundation, not a live event broker or production identity verifier. See [Otya Platform Contracts v1](docs/OTYA_PLATFORM_CONTRACTS_V1.md).
+The Engine now includes a durable event outbox. Producers can save an event in the same storage transaction as a business record; workers claim leased events, acknowledge or retry them, and operators can explicitly redrive dead-letter items. It is at-least-once delivery infrastructure, not yet a network broker or live OEnd integration. See [Otya Durable Event Outbox](docs/OTYA_DURABLE_EVENT_OUTBOX.md).
+
 
 ## Applications and websites built on Otya
 
@@ -145,6 +147,7 @@ Repository visibility does not by itself grant permission to reuse, redistribute
 
 - [Unified Otya platform and ecosystem architecture](docs/OTYA_UNIFIED_PLATFORM_ARCHITECTURE.md)
 - [Otya Platform Contracts v1](docs/OTYA_PLATFORM_CONTRACTS_V1.md)
+- [Otya Durable Event Outbox](docs/OTYA_DURABLE_EVENT_OUTBOX.md)
 - [Product and repository map](docs/OTYA_PRODUCT_REPOSITORY_MAP.md)
 - [Engine architecture](docs/ARCHITECTURE.md)
 - [Otya Language 0.1 and bootstrap compiler](docs/OTYA_LANGUAGE_V0_1.md)
