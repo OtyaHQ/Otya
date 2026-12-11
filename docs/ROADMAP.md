@@ -1,6 +1,6 @@
 # Otya Engine Roadmap
 
-This is an engine-only, evidence-based roadmap. Milestones are complete only when implementation and acceptance evidence exist. The repository does not include a programming language, compiler, language runtime or operating-system distribution.
+This is the evidence-based roadmap for the Otya platform foundation in this repository. Otya is one platform with a shared Engine, native .ot toolchain, services, modules and host adapters. Milestones are complete only when implementation and acceptance evidence exist. The platform uses the host operating system; it is not a new OS and does not replace existing programming languages.
 
 ## E0 — Product and architecture boundary
 
@@ -74,6 +74,8 @@ Exit gate: from a fresh isolated operator installation, a user connects a dispos
 
 Deliverables:
 - Rust workspace with pinned stable toolchain and declared MSRV.
+- Native `.ot` bootstrap compiler/VM integrated into the workspace, with checked source, typed values, scoped control flow, CI tests and an explicit experimental feature matrix.
+- A coordinated developer-toolchain command surface so language, project, package and Engine operations become one Otya workflow without breaking existing operator CLI commands.
 - CI for formatting, Clippy, unit tests, integration tests and dependency checks.
 - Linux XDG path resolution for per-operator config, data, state, cache and optional runtime paths.
 - Read-only CLI paths command with human-readable and JSON output.
@@ -300,7 +302,7 @@ Every milestone preserves:
 
 ## Non-goals
 
-- No Otya programming language or compiler in this repository.
+- No replacement for Windows/Linux/macOS/Android/iOS and no attempt to replace Python, Rust, TypeScript, Dart or other established languages. Otya's native `.ot` language and toolchain are part of this platform; its current compiler remains experimental.
 - No mandatory Otya-hosted compute, database, storage, email, identity, payment or control plane. The full installation provides software and adapters; operators bring and pay for their own hosting/services.
 - No replacement kernel or complete OS distribution in the initial engine project.
 - No global or cross-installation company, customer, tenant or end-user registry. Each independent installation may own its local identity realm and user directory.
