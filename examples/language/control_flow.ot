@@ -1,0 +1,15 @@
+module control_flow;
+
+use std::io;
+
+fn main() {
+    let mut count: I32 = 0;
+    while count < 3 {
+        if count == 1 {
+            io::println("one");
+        } else {
+            io::println(count);
+        }
+        count = count + 1;
+    }
+}
