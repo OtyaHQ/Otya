@@ -117,7 +117,8 @@ impl ExecutionGrant {
         let mut granted = BTreeSet::new();
         for capability in capabilities {
             let capability = capability.into();
-            validate_identifier("capability", &capability)?;
+            CapabilityId::new(capability.clone())
+                .map_err(|_| SupervisorError::InvalidIdentifier("capability"))?;
             granted.insert(capability);
         }
 
@@ -772,7 +773,8 @@ mod tests {
     };
 
     use super::*;
-    use otya_engine_core::{
+    use otya_engine_contracts::CapabilityId;
+use otya_engine_core::{
         MAX_STORAGE_SCAN_LIMIT, StorageEntry, StorageError, StorageTransaction,
     };
     use otya_engine_operations::EnqueueRequest;
