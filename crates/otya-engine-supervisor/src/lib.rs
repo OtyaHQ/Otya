@@ -22,6 +22,7 @@ use std::{
     thread,
 };
 
+use otya_engine_contracts::CapabilityId;
 use otya_engine_core::Storage;
 use otya_engine_operations::{
     FailureRequest, Operation, OperationError, OperationQueue, OperationStatus,
