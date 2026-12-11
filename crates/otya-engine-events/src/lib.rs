@@ -804,6 +804,32 @@ mod sqlite_integration_tests {
         data
     }
 
+    fn scope(environment: ProjectEnvironment) -> EventScope {
+        EventScope::new("install-001", Some("opoint".to_owned()), environment).unwrap()
+    }
+
+    fn event(
+        id: &str,
+        environment: ProjectEnvironment,
+        idempotency_key: Option<&str>,
+        payload: serde_json::Value,
+    ) -> EventEnvelope {
+        EventEnvelope::new(
+            id,
+            "install-001",
+            Some("opoint".to_owned()),
+            environment,
+            "opoint.sale.completed",
+            "org.otya.opoint",
+            1_800_000_000_000,
+            "request-sqlite-001",
+            None,
+            idempotency_key.map(str::to_owned),
+            payload,
+        )
+        .unwrap()
+    }
+
     #[test]
     fn event_and_business_record_survive_sqlite_reopen_as_one_commit() {
         if root_user() {
