@@ -308,6 +308,10 @@ enum Expr {
     Text(String),
     Bool(bool),
     Name(String),
+    Call {
+        name: String,
+        arguments: Vec<Expr>,
+    },
     Unary(TokenKind, Box<Expr>),
     Binary(Box<Expr>, TokenKind, Box<Expr>),
 }
@@ -352,6 +356,7 @@ struct Parameter {
 struct FunctionAst {
     name: String,
     parameters: Vec<Parameter>,
+    return_type: Option<Type>,
     body: Vec<Statement>,
 }
 
@@ -430,24 +435,38 @@ impl Parser {
             }
             self.consume(TokenKind::RParen, "expected ')' after function parameters")?;
 
-            if self.matches(TokenKind::Arrow) {
-                let return_type = self
+
+            let return_type = if self.matches(TokenKind::Arrow) {
+                let return_token = self
                     .consume(TokenKind::Ident, "expected return type after '->'")?
                     .clone();
-                if return_type.lexeme != "Unit" {
-                    return Err(Diagnostic::at(
-                        &return_type,
-                        "the function bootstrap currently supports Unit return types only",
-                    ));
+                if return_token.lexeme == "Unit" {
+                    None
+                } else {
+                    Some(Type::from_name(&return_token.lexeme).ok_or_else(|| {
+                        Diagnostic::at(
+                            &return_token,
+                            format!(
+                                "unsupported return type '{}'; supported types are I32, I64, Text and Bool",
+                                return_token.lexeme
+                            ),
+                        )
+                    })?)
                 }
-            }
+            } else {
+                None
+            };
             if name == "main" && !parameters.is_empty() {
                 return Err(Diagnostic::new(1, 1, "fn main() must not have parameters"));
+            }
+            if name == "main" && return_type.is_some() {
+                return Err(Diagnostic::new(1, 1, "fn main() must return Unit"));
             }
             let body = self.block()?;
             functions.push(FunctionAst {
                 name,
                 parameters,
+                return_type,
                 body,
             });
         }
@@ -630,6 +649,22 @@ impl Parser {
             TokenKind::String => Ok(Expr::Text(token.lexeme)),
             TokenKind::True => Ok(Expr::Bool(true)),
             TokenKind::False => Ok(Expr::Bool(false)),
+            TokenKind::Ident if self.matches(TokenKind::LParen) => {
+                let mut arguments = Vec::new();
+                if !self.check(TokenKind::RParen) {
+                    loop {
+                        arguments.push(self.expression(0)?);
+                        if !self.matches(TokenKind::Comma) {
+                            break;
+                        }
+                    }
+                }
+                self.consume(TokenKind::RParen, "expected ')' after function arguments")?;
+                Ok(Expr::Call {
+                    name: token.lexeme,
+                    arguments,
+                })
+            }
             TokenKind::Ident => Ok(Expr::Name(token.lexeme)),
             TokenKind::LParen => {
                 let expression = self.expression(0)?;
@@ -718,6 +753,7 @@ struct FunctionInfo {
     end: usize,
     local_count: u16,
     parameter_types: Vec<Type>,
+    return_type: Option<Type>,
 }
 
 #[derive(Debug, Clone)]
@@ -730,16 +766,21 @@ struct Compiler {
     scopes: Vec<HashMap<String, Variable>>,
     next_slot: u16,
     instructions: Vec<Instruction>,
-    function_signatures: HashMap<String, (usize, Vec<Type>)>,
+    function_signatures: HashMap<String, (usize, Vec<Type>, Option<Type>)>,
+    return_type: Option<Type>,
 }
 
 impl Compiler {
-    fn new(function_signatures: HashMap<String, (usize, Vec<Type>)>) -> Self {
+    fn new(
+        function_signatures: HashMap<String, (usize, Vec<Type>, Option<Type>)>,
+        return_type: Option<Type>,
+    ) -> Self {
         Self {
             scopes: vec![HashMap::new()],
             next_slot: 0,
             instructions: Vec::new(),
             function_signatures,
+            return_type,
         }
     }
 
@@ -761,7 +802,7 @@ impl Compiler {
             return Err(Diagnostic::new(1, 1, "fn main() must not have parameters"));
         }
 
-        let signatures: HashMap<String, (usize, Vec<Type>)> = program
+        let signatures: HashMap<String, (usize, Vec<Type>, Option<Type>)> = program
             .functions
             .iter()
             .enumerate()
@@ -775,6 +816,7 @@ impl Compiler {
                             .iter()
                             .map(|parameter| parameter.ty)
                             .collect(),
+                        function.return_type,
                     ),
                 )
             })
@@ -783,7 +825,7 @@ impl Compiler {
         let mut instructions = Vec::new();
         let mut functions = Vec::new();
         for function in &program.functions {
-            let mut compiler = Compiler::new(signatures.clone());
+            let mut compiler = Compiler::new(signatures.clone(), function.return_type);
             for parameter in &function.parameters {
                 if compiler.next_slot >= MAX_LOCAL_COUNT {
                     return Err(Diagnostic::new(
@@ -806,6 +848,16 @@ impl Compiler {
 
             let entry = instructions.len();
             let returned = compiler.compile_statements(&function.body)?;
+            if function.return_type.is_some() && !returned {
+                return Err(Diagnostic::new(
+                    1,
+                    1,
+                    format!(
+                        "function '{}' must return {:?} on every reachable path",
+                        function.name, function.return_type
+                    ),
+                ));
+            }
             if !returned {
                 compiler.instructions.push(if function.name == "main" {
                     Instruction::Halt
@@ -839,6 +891,7 @@ impl Compiler {
                     .iter()
                     .map(|parameter| parameter.ty)
                     .collect(),
+                return_type: function.return_type,
             });
             instructions.extend(compiler.instructions);
             if instructions.len() > MAX_INSTRUCTIONS {
@@ -974,7 +1027,7 @@ impl Compiler {
                 Ok(false)
             }
             Statement::Call { name, arguments } => {
-                let (function_index, expected_types) =
+                let (function_index, expected_types, return_type) =
                     self.function_signatures.get(name).cloned().ok_or_else(|| {
                         Diagnostic::new(1, 1, format!("unknown function '{}'", name))
                     })?;
@@ -1007,6 +1060,9 @@ impl Compiler {
                     }
                 }
                 self.instructions.push(Instruction::Call(function_index));
+                if return_type.is_some() {
+                    self.instructions.push(Instruction::Pop);
+                }
                 Ok(false)
             }
             Statement::Expression(value) => {
@@ -1015,12 +1071,35 @@ impl Compiler {
                 Ok(false)
             }
             Statement::Return(value) => {
-                if value.is_some() {
-                    return Err(Diagnostic::new(
-                        1,
-                        1,
-                        "Unit functions cannot return a value",
-                    ));
+                match (self.return_type, value) {
+                    (None, None) => {}
+                    (None, Some(_)) => {
+                        return Err(Diagnostic::new(
+                            1,
+                            1,
+                            "Unit functions cannot return a value",
+                        ));
+                    }
+                    (Some(expected), Some(expression)) => {
+                        let actual = self.expression(expression)?;
+                        if actual != expected {
+                            return Err(Diagnostic::new(
+                                1,
+                                1,
+                                format!(
+                                    "return expects {:?}, but received {:?}",
+                                    expected, actual
+                                ),
+                            ));
+                        }
+                    }
+                    (Some(expected), None) => {
+                        return Err(Diagnostic::new(
+                            1,
+                            1,
+                            format!("function must return a value of type {:?}", expected),
+                        ));
+                    }
                 }
                 self.instructions.push(Instruction::Return);
                 Ok(true)
@@ -1102,6 +1181,49 @@ impl Compiler {
                     .ok_or_else(|| Diagnostic::new(1, 1, format!("unknown variable '{}'", name)))?;
                 self.instructions.push(Instruction::Load(variable.slot));
                 Ok(variable.ty)
+            }
+            Expr::Call { name, arguments } => {
+                let (function_index, expected_types, return_type) =
+                    self.function_signatures.get(name).cloned().ok_or_else(|| {
+                        Diagnostic::new(1, 1, format!("unknown function '{}'", name))
+                    })?;
+                if name == "main" {
+                    return Err(Diagnostic::new(1, 1, "fn main() cannot be called directly"));
+                }
+                let result_type = return_type.ok_or_else(|| {
+                    Diagnostic::new(
+                        1,
+                        1,
+                        format!("Unit function '{}' cannot be used as a value", name),
+                    )
+                })?;
+                if arguments.len() != expected_types.len() {
+                    return Err(Diagnostic::new(
+                        1,
+                        1,
+                        format!(
+                            "function '{}' expects {} argument(s), received {}",
+                            name,
+                            expected_types.len(),
+                            arguments.len()
+                        ),
+                    ));
+                }
+                for (argument, expected_type) in arguments.iter().zip(expected_types.iter()) {
+                    let actual_type = self.expression(argument)?;
+                    if actual_type != *expected_type {
+                        return Err(Diagnostic::new(
+                            1,
+                            1,
+                            format!(
+                                "function '{}' expects argument type {:?}, received {:?}",
+                                name, expected_type, actual_type
+                            ),
+                        ));
+                    }
+                }
+                self.instructions.push(Instruction::Call(function_index));
+                Ok(result_type)
             }
             Expr::Unary(operator, value) => {
                 let ty = self.expression(value)?;
