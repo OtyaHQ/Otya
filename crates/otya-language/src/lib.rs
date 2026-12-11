@@ -570,7 +570,11 @@ pub fn compile_source(source: &str) -> Result<Bytecode, Diagnostic> {
     if source.len() > MAX_SOURCE_BYTES {
         return Err(Diagnostic::new(1, 1, "source file exceeds the 1 MiB bootstrap limit"));
     }
-    Compiler::new().compile(Parser::new(lex(source)?).parse()?)
+    let bytecode = Compiler::new().compile(Parser::new(lex(source)?).parse()?)?;
+    bytecode.verify().map_err(|error| {
+        Diagnostic::new(1, 1, format!("compiler emitted invalid bootstrap bytecode: {error}"))
+    })?;
+    Ok(bytecode)
 }
 
 fn verify_stack(depth: &mut usize, needed: usize, instruction: usize) -> Result<(), String> {
