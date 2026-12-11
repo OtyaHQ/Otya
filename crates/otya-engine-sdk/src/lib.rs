@@ -8,7 +8,7 @@
 //! the returned response to its transport protocol.
 
 /// Version of the application SDK/host contract.
-pub const APPLICATION_API_VERSION: u32 = 1;
+pub const APPLICATION_API_VERSION: u32 = 2;
 /// Maximum request body accepted by the in-process dispatcher (1 MiB).
 pub const MAX_APPLICATION_REQUEST_BYTES: usize = 1024 * 1024;
 /// Maximum response body returned by an application (2 MiB).
@@ -47,6 +47,9 @@ pub enum AccessPolicy {
     Public,
     /// The host must authenticate the caller before constructing a request.
     Authenticated,
+    /// The host must authenticate the caller and provide verified installation,
+    /// project, caller-component and matching application-audience context.
+    ProjectScoped,
 }
 
 /// One exact, versioned route declared by an application manifest.
@@ -90,10 +93,44 @@ pub struct ApplicationManifest {
     pub routes: &'static [RouteDefinition],
 }
 
+/// Verified installation and project metadata attached by a trusted host.
+/// These values are not accepted from an application request body or headers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProjectExecutionContext {
+    installation_id: String,
+    project_id: String,
+    caller_component_id: String,
+    audience: String,
+    correlation_id: String,
+}
+
+impl ProjectExecutionContext {
+    pub fn installation_id(&self) -> &str {
+        &self.installation_id
+    }
+
+    pub fn project_id(&self) -> &str {
+        &self.project_id
+    }
+
+    pub fn caller_component_id(&self) -> &str {
+        &self.caller_component_id
+    }
+
+    pub fn audience(&self) -> &str {
+        &self.audience
+    }
+
+    pub fn correlation_id(&self) -> &str {
+        &self.correlation_id
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CallerContext {
     subject: Option<String>,
     granted_capabilities: Vec<String>,
+    project_context: Option<ProjectExecutionContext>,
 }
 
 impl CallerContext {
@@ -132,7 +169,60 @@ impl CallerContext {
         Ok(Self {
             subject: Some(subject),
             granted_capabilities: grants,
+            project_context: None,
         })
+    }
+
+    /// Build a project-scoped caller context after the host has authenticated
+    /// the principal, resolved the installation/project membership, checked
+    /// the requested application audience, and computed the granted
+    /// capabilities. Never call this with values taken directly from a client.
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_verified_project_host<I, S>(
+        subject: impl Into<String>,
+        installation_id: impl Into<String>,
+        project_id: impl Into<String>,
+        caller_component_id: impl Into<String>,
+        audience: impl Into<String>,
+        correlation_id: impl Into<String>,
+        granted_capabilities: I,
+    ) -> Result<Self, ApplicationError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        let mut caller = Self::from_verified_host(subject, granted_capabilities)?;
+        let installation_id = installation_id.into();
+        let project_id = project_id.into();
+        let caller_component_id = caller_component_id.into();
+        let audience = audience.into();
+        let correlation_id = correlation_id.into();
+
+        if !valid_context_identifier(&installation_id)
+            || !valid_context_identifier(&project_id)
+            || !valid_application_id(&caller_component_id)
+            || !valid_application_id(&audience)
+            || !valid_context_identifier(&correlation_id)
+        {
+            return Err(ApplicationError::InvalidCaller);
+        }
+
+        caller.project_context = Some(ProjectExecutionContext {
+            installation_id,
+            project_id,
+            caller_component_id,
+            audience,
+            correlation_id,
+        });
+        Ok(caller)
+    }
+
+    pub fn project_context(&self) -> Option<&ProjectExecutionContext> {
+        self.project_context.as_ref()
+    }
+
+    pub fn is_project_scoped(&self) -> bool {
+        self.project_context.is_some()
     }
 
     pub fn subject(&self) -> Option<&str> {
@@ -347,13 +437,29 @@ impl ApplicationRegistry {
                     continue;
                 }
 
-                if route.access == AccessPolicy::Authenticated && !request.caller.is_authenticated()
-                {
+                if route.access != AccessPolicy::Public && !request.caller.is_authenticated() {
                     return error_response(
                         401,
                         "authentication_required",
                         "Authentication is required.",
                     );
+                }
+
+                if route.access == AccessPolicy::ProjectScoped {
+                    let Some(context) = request.caller.project_context() else {
+                        return error_response(
+                            403,
+                            "project_context_required",
+                            "A verified installation and project context is required.",
+                        );
+                    };
+                    if context.audience() != registered.manifest.id {
+                        return error_response(
+                            403,
+                            "audience_mismatch",
+                            "The caller context is not intended for this application.",
+                        );
+                    }
                 }
 
                 if !route
@@ -476,6 +582,26 @@ fn valid_application_id(value: &str) -> bool {
         })
 }
 
+fn valid_context_identifier(value: &str) -> bool {
+    if value.is_empty() || value.len() > 128 || !value.is_ascii() {
+        return false;
+    }
+
+    let mut previous_separator = true;
+    for byte in value.bytes() {
+        let is_separator = matches!(byte, b'-' | b'_' | b'.' | b':');
+        if is_separator {
+            if previous_separator {
+                return false;
+            }
+        } else if !byte.is_ascii_alphanumeric() {
+            return false;
+        }
+        previous_separator = is_separator;
+    }
+    !previous_separator
+}
+
 fn valid_capability(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 96
@@ -547,13 +673,19 @@ fn error_response(status: u16, code: &str, message: &str) -> ApplicationResponse
 mod tests {
     use super::*;
 
-    static ROUTES: [RouteDefinition; 2] = [
+    static ROUTES: [RouteDefinition; 3] = [
         RouteDefinition::new(HttpMethod::Get, "/items", AccessPolicy::Public, &[]),
         RouteDefinition::new(
             HttpMethod::Post,
             "/admin/rebuild",
             AccessPolicy::Authenticated,
             &["catalog.index.write"],
+        ),
+        RouteDefinition::new(
+            HttpMethod::Get,
+            "/project/summary",
+            AccessPolicy::ProjectScoped,
+            &["catalog.project.read"],
         ),
     ];
     static MANIFEST: ApplicationManifest = ApplicationManifest {
@@ -642,6 +774,94 @@ mod tests {
             caller,
         ));
         assert_eq!(response.status(), 200);
+    }
+
+    #[test]
+    fn project_scoped_routes_reject_anonymous_and_unscoped_callers() {
+        let anonymous = registry().dispatch(request(
+            HttpMethod::Get,
+            "/api/v1/catalog/project/summary",
+            CallerContext::anonymous(),
+        ));
+        assert_eq!(anonymous.status(), 401);
+
+        let unscoped = CallerContext::from_verified_host(
+            "operator-1",
+            vec!["catalog.project.read".to_owned()],
+        )
+        .expect("valid authenticated caller");
+        let denied = registry().dispatch(request(
+            HttpMethod::Get,
+            "/api/v1/catalog/project/summary",
+            unscoped,
+        ));
+        assert_eq!(denied.status(), 403);
+    }
+
+    #[test]
+    fn project_scoped_routes_reject_a_different_application_audience() {
+        let caller = CallerContext::from_verified_project_host(
+            "operator-1",
+            "install-01",
+            "project-01",
+            "org.otya.console",
+            "org.example.other",
+            "request-01",
+            vec!["catalog.project.read".to_owned()],
+        )
+        .expect("valid project context");
+
+        let response = registry().dispatch(request(
+            HttpMethod::Get,
+            "/api/v1/catalog/project/summary",
+            caller,
+        ));
+        assert_eq!(response.status(), 403);
+    }
+
+    #[test]
+    fn project_scoped_routes_accept_verified_context_for_the_target_application() {
+        let caller = CallerContext::from_verified_project_host(
+            "operator-1",
+            "install-01",
+            "project-01",
+            "org.otya.console",
+            "org.example.catalog",
+            "request-01",
+            vec!["catalog.project.read".to_owned()],
+        )
+        .expect("valid project context");
+
+        let context = caller.project_context().expect("project context");
+        assert_eq!(context.installation_id(), "install-01");
+        assert_eq!(context.project_id(), "project-01");
+        assert_eq!(context.caller_component_id(), "org.otya.console");
+        assert_eq!(context.audience(), "org.example.catalog");
+        assert_eq!(context.correlation_id(), "request-01");
+        assert!(caller.is_project_scoped());
+
+        let response = registry().dispatch(request(
+            HttpMethod::Get,
+            "/api/v1/catalog/project/summary",
+            caller,
+        ));
+        assert_eq!(response.status(), 200);
+    }
+
+    #[test]
+    fn verified_project_context_rejects_invalid_identifiers() {
+        assert!(
+            CallerContext::from_verified_project_host(
+                "operator-1",
+                "install-01",
+                "../other-project",
+                "org.otya.console",
+                "org.example.catalog",
+                "request-01",
+                Vec::<String>::new(),
+            )
+            .is_err()
+        );
     }
 
     #[test]
