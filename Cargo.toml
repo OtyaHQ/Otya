@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/otya-syntax",
+    "crates/otya-semantics",
     "crates/otya-cli",
 ]
 
