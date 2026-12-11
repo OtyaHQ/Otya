@@ -1583,7 +1583,7 @@ mod tests {
             instructions: vec![Instruction::Halt, Instruction::PushInt(1)],
         };
         let error = bytecode.verify().unwrap_err();
-        assert!(error.contains("after a terminal instruction"));
+        assert!(error.contains("unreachable instructions"));
     }
 
     #[test]
@@ -1632,6 +1632,29 @@ mod tests {
             }
         "#;
         assert_eq!(run_source(source).unwrap(), "20\n10\n");
+    }
+
+    #[test]
+    fn bytecode_round_trip_preserves_control_flow() {
+        let source = r#"
+            use std::io;
+            fn main() {
+                let mut value = 0;
+                while value < 2 {
+                    if value == 0 {
+                        io::println("start");
+                    } else {
+                        io::println("next");
+                    }
+                    value = value + 1;
+                }
+            }
+        "#;
+        let bytecode = compile_source(source).unwrap();
+        let decoded = Bytecode::deserialize(&bytecode.serialize()).unwrap();
+        let mut output = Vec::new();
+        execute(&decoded, &mut output).unwrap();
+        assert_eq!(String::from_utf8(output).unwrap(), "start\nnext\n");
     }
 
     #[test]
