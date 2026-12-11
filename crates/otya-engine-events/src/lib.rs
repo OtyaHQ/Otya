@@ -11,8 +11,6 @@
 //! authorization, or exactly-once side effects. A trusted host must authorize
 //! producers before enqueueing and consumers before dispatching events.
 
-use std::collections::BTreeSet;
-
 use otya_engine_contracts::{
     ContractError, EventEnvelope, EventId, IdempotencyKey, InstallationId, ProjectEnvironment,
     ProjectId,
@@ -286,7 +284,6 @@ impl<'a> EventOutbox<'a> {
         }
         let scope = EventScope::from_envelope(&envelope);
         let scope_key = scope.storage_key();
-        let event_key = event_storage_key(&scope_key, envelope.id.as_str());
         let mut transaction = self.storage.begin()?;
 
         if let Some(idempotency_key) = &envelope.idempotency_key {
@@ -352,7 +349,6 @@ impl<'a> EventOutbox<'a> {
         )?;
         let event = snapshot(&record);
         transaction.commit()?;
-        let _ = event_key;
         Ok(PublishOutcome {
             event,
             inserted: true,
@@ -433,6 +429,36 @@ impl<'a> EventOutbox<'a> {
 
         transaction.commit()?;
         Ok(claimed)
+    }
+
+    /// Explicitly return a dead-letter event to the pending queue. This is
+    /// an operator action: automatic retry never resets an exhausted budget.
+    pub fn redrive(
+        &self,
+        scope: &EventScope,
+        event_id: &EventId,
+        now_ms: u64,
+    ) -> Result<EventRecord, OutboxError> {
+        let scope_key = scope.storage_key();
+        let mut transaction = self.storage.begin()?;
+        let mut record = load_required(&mut *transaction, &scope_key, event_id.as_str())?;
+        if record.status != DeliveryStatus::DeadLetter {
+            return Err(OutboxError::InvalidTransition);
+        }
+        record.status = DeliveryStatus::Pending;
+        record.attempts = 0;
+        record.available_at_ms = now_ms;
+        record.updated_at_ms = now_ms;
+        record.last_error = None;
+        transaction.put(
+            STORAGE_NAMESPACE,
+            &ready_storage_key(&scope_key, now_ms, event_id.as_str()),
+            b"1",
+        )?;
+        put_record(&mut *transaction, &record)?;
+        let output = snapshot(&record);
+        transaction.commit()?;
+        Ok(output)
     }
 
     /// Mark a leased event delivered. This means the consumer acknowledged
@@ -938,6 +964,45 @@ mod tests {
         let dead = outbox.retry(&scope(ProjectEnvironment::Production), &EventId::new("evt-retry").unwrap(), "worker-b", TOKEN_B, 510, 510, "delivery attempts exhausted").unwrap();
         assert_eq!(dead.status(), DeliveryStatus::DeadLetter);
         assert!(outbox.claim_next(&scope(ProjectEnvironment::Production), "worker-c", TOKEN_A, 600, 1_000).unwrap().is_none());
+    }
+
+    #[test]
+    fn dead_letter_requires_explicit_redrive() {
+        let storage = MemoryStore::default();
+        let outbox = EventOutbox::new(&storage);
+        outbox
+            .publish(
+                event("evt-redrive", ProjectEnvironment::Production, None, json!({})),
+                0,
+                1,
+            )
+            .unwrap();
+        outbox
+            .claim_next(&scope(ProjectEnvironment::Production), "worker-a", TOKEN_A, 0, 1_000)
+            .unwrap()
+            .unwrap();
+        let dead = outbox
+            .retry(
+                &scope(ProjectEnvironment::Production),
+                &EventId::new("evt-redrive").unwrap(),
+                "worker-a",
+                TOKEN_A,
+                10,
+                10,
+                "consumer unavailable",
+            )
+            .unwrap();
+        assert_eq!(dead.status(), DeliveryStatus::DeadLetter);
+        let redriven = outbox
+            .redrive(
+                &scope(ProjectEnvironment::Production),
+                &EventId::new("evt-redrive").unwrap(),
+                20,
+            )
+            .unwrap();
+        assert_eq!(redriven.status(), DeliveryStatus::Pending);
+        assert_eq!(redriven.attempts(), 0);
+        assert_eq!(redriven.last_error(), None);
     }
 
     #[test]
