@@ -1505,7 +1505,7 @@ impl Bytecode {
                         successors.push(index + 1);
                     }
                     Instruction::Return => {
-                        let expected_depth = usize::from(function.return_type.is_some());
+                        let expected_depth = if function.return_type.is_some() { 1 } else { 0 };
                         if depth != expected_depth {
                             return Err(format!(
                                 "RETURN in function '{}' requires {} stack value(s), found {}",
