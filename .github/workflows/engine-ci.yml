@@ -44,7 +44,7 @@ jobs:
       - name: Test workspace
         run: cargo test --workspace --all-targets
 
-      - name: Exercise Otya .ot language bootstrap
+      - name: Exercise Otya .ot language and control flow
         run: |
           cargo run --quiet -p otya-language -- check examples/language/hello.ot
           source_output="$(cargo run --quiet -p otya-language -- run examples/language/hello.ot)"
