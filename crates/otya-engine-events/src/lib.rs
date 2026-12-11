@@ -768,6 +768,156 @@ fn recover_expired_leases(
     Ok(())
 }
 
+#[cfg(all(test, target_os = "linux"))]
+mod sqlite_integration_tests {
+    use std::{
+        fs,
+        os::unix::fs::{PermissionsExt, symlink},
+        path::PathBuf,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    use super::*;
+    use otya_engine_core::Storage;
+    use otya_engine_storage_sqlite::SqliteStore;
+
+    fn root_user() -> bool {
+        rustix::process::geteuid().is_root()
+    }
+
+    fn temporary_data_dir(label: &str) -> PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock should be after epoch")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "otya-events-{label}-{}-{nonce}",
+            std::process::id()
+        ));
+        fs::create_dir(&root).expect("private test root should be created");
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700))
+            .expect("test root should be private");
+        let data = root.join("data");
+        fs::create_dir(&data).expect("private data directory should be created");
+        fs::set_permissions(&data, fs::Permissions::from_mode(0o700))
+            .expect("data directory should be private");
+        data
+    }
+
+    #[test]
+    fn event_and_business_record_survive_sqlite_reopen_as_one_commit() {
+        if root_user() {
+            return;
+        }
+        let data_dir = temporary_data_dir("atomic");
+        let database = data_dir.join("engine.db");
+
+        {
+            let store = SqliteStore::open(&database).expect("SQLite store should initialize");
+            let mut transaction = store.begin().expect("transaction should begin");
+            transaction
+                .put("opoint.sales", b"sale-001", b"created")
+                .expect("business record should be staged");
+            EventOutbox::publish_in(
+                &mut *transaction,
+                event(
+                    "evt-sqlite-001",
+                    ProjectEnvironment::Production,
+                    Some("sale-001-created"),
+                    json!({"sale_id":"sale-001"}),
+                ),
+                1_800_000_000_000,
+                8,
+            )
+            .expect("event should be staged in the same transaction");
+            transaction.commit().expect("combined transaction should commit");
+        }
+
+        {
+            let store =
+                SqliteStore::open_existing(&database).expect("existing SQLite store should reopen");
+            let outbox = EventOutbox::new(&store);
+            let record = outbox
+                .get(
+                    &scope(ProjectEnvironment::Production),
+                    &EventId::new("evt-sqlite-001").unwrap(),
+                )
+                .expect("event should load")
+                .expect("event should persist");
+            assert_eq!(record.status(), DeliveryStatus::Pending);
+            assert_eq!(record.attempts(), 0);
+
+            let mut transaction = store.begin().expect("verification transaction should begin");
+            assert_eq!(
+                transaction
+                    .get("opoint.sales", b"sale-001")
+                    .expect("business record should read"),
+                Some(b"created".to_vec())
+            );
+            transaction
+                .commit()
+                .expect("verification transaction should close");
+        }
+
+        let _ = fs::remove_dir_all(data_dir.parent().expect("temporary root should exist"));
+    }
+
+    #[test]
+    fn sqlite_rolls_back_business_record_and_event_together() {
+        if root_user() {
+            return;
+        }
+        let data_dir = temporary_data_dir("rollback");
+        let database = data_dir.join("engine.db");
+
+        {
+            let store = SqliteStore::open(&database).expect("SQLite store should initialize");
+            let mut transaction = store.begin().expect("transaction should begin");
+            transaction
+                .put("opoint.sales", b"sale-rollback", b"created")
+                .expect("business record should be staged");
+            EventOutbox::publish_in(
+                &mut *transaction,
+                event(
+                    "evt-sqlite-rollback",
+                    ProjectEnvironment::Production,
+                    None,
+                    json!({"sale_id":"sale-rollback"}),
+                ),
+                1_800_000_000_000,
+                8,
+            )
+            .expect("event should be staged");
+            drop(transaction);
+        }
+
+        {
+            let store =
+                SqliteStore::open_existing(&database).expect("existing SQLite store should reopen");
+            let outbox = EventOutbox::new(&store);
+            assert!(
+                outbox
+                    .get(
+                        &scope(ProjectEnvironment::Production),
+                        &EventId::new("evt-sqlite-rollback").unwrap(),
+                    )
+                    .expect("event read should succeed")
+                    .is_none()
+            );
+            let mut transaction = store.begin().expect("verification transaction should begin");
+            assert_eq!(
+                transaction
+                    .get("opoint.sales", b"sale-rollback")
+                    .expect("business record read should succeed"),
+                None
+            );
+            transaction.commit().expect("verification should close");
+        }
+
+        let _ = fs::remove_dir_all(data_dir.parent().expect("temporary root should exist"));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::{
