@@ -308,10 +308,7 @@ enum Expr {
     Text(String),
     Bool(bool),
     Name(String),
-    Call {
-        name: String,
-        arguments: Vec<Expr>,
-    },
+    Call { name: String, arguments: Vec<Expr> },
     Unary(TokenKind, Box<Expr>),
     Binary(Box<Expr>, TokenKind, Box<Expr>),
 }
@@ -434,7 +431,6 @@ impl Parser {
                 }
             }
             self.consume(TokenKind::RParen, "expected ')' after function parameters")?;
-
 
             let return_type = if self.matches(TokenKind::Arrow) {
                 let return_token = self
@@ -1086,10 +1082,7 @@ impl Compiler {
                             return Err(Diagnostic::new(
                                 1,
                                 1,
-                                format!(
-                                    "return expects {:?}, but received {:?}",
-                                    expected, actual
-                                ),
+                                format!("return expects {:?}, but received {:?}", expected, actual),
                             ));
                         }
                     }
@@ -1599,7 +1592,11 @@ impl Bytecode {
                 function.entry,
                 function.end,
                 function.local_count,
-                if parameter_types.is_empty() { "-" } else { &parameter_types },
+                if parameter_types.is_empty() {
+                    "-"
+                } else {
+                    &parameter_types
+                },
                 return_type
             ));
         }
@@ -2051,8 +2048,10 @@ pub fn execute<W: Write>(bytecode: &Bytecode, output: &mut W) -> Result<(), Stri
                     arguments.push(pop_value(&mut stack)?);
                 }
                 arguments.reverse();
-                for (index, (value, expected_type)) in
-                    arguments.iter().zip(callee.parameter_types.iter()).enumerate()
+                for (index, (value, expected_type)) in arguments
+                    .iter()
+                    .zip(callee.parameter_types.iter())
+                    .enumerate()
                 {
                     if !value.matches_type(*expected_type) {
                         return Err(format!(
