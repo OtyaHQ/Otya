@@ -68,6 +68,23 @@ Deliverables:
 
 Exit gate: from a fresh isolated operator installation, a user connects a disposable provider account, describes a sample application, reviews and approves its blueprint/resource plan, deploys a working preview, verifies it, exports the source and can continue operating the app without Otya-hosted services.
 
+## E0.9 — Shared cross-product contracts
+
+**Goal:** give every Otya product one validated language for trusted execution context, capabilities, events, audit references and safe service errors.
+
+Deliverables:
+- A versioned product-neutral contracts crate with typed installation/project/component/principal/correlation identifiers.
+- Shared capability identifier validation consumed by the SDK, module registry and supervisor.
+- Trusted service execution-context envelope with audience and required-capability checks; it is metadata, not an authentication token.
+- Bounded, correlated, idempotency-aware event envelopes.
+- Product-neutral audit references and versioned caller-safe service error records.
+- Contract compatibility and invalid-payload tests.
+- A staging OEnd adapter canary and consumer migration checklist; no production route or database changes.
+
+**Implemented foundation:** the Rust contract crate, SDK/module/supervisor capability integration, and unit tests. External product adapters, event delivery, durable outbox/broker, OID verification and production adoption remain outstanding.
+
+Exit gate: a staging producer and consumer can exchange authenticated, versioned events with correlation/idempotency, reject unsupported versions and missing grants, and prove no cross-product database or privilege leakage.
+
 ## E1 — Rust workspace, build and operator CLI
 
 **Goal:** build and run the smallest useful engine locally for one installing operator.
