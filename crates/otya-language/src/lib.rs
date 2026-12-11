@@ -11,7 +11,7 @@ use std::{
     io::Write,
 };
 
-const BYTECODE_HEADER: &str = "OTBC 2";
+const BYTECODE_HEADER: &str = "OTBC 3";
 const MAX_SOURCE_BYTES: usize = 1_048_576;
 const MAX_BYTECODE_BYTES: usize = 1_048_576;
 const MAX_INSTRUCTIONS: usize = 100_000;
@@ -1499,19 +1499,30 @@ impl Bytecode {
                             return Err("CALL cannot target main".to_string());
                         }
                         verify_stack(&mut depth, called.parameter_types.len(), index)?;
+                        if called.return_type.is_some() {
+                            depth += 1;
+                        }
                         successors.push(index + 1);
                     }
-                    Instruction::Return | Instruction::Halt => {
+                    Instruction::Return => {
+                        let expected_depth = usize::from(function.return_type.is_some());
+                        if depth != expected_depth {
+                            return Err(format!(
+                                "RETURN in function '{}' requires {} stack value(s), found {}",
+                                function.name, expected_depth, depth
+                            ));
+                        }
+                        has_terminal = true;
+                    }
+                    Instruction::Halt => {
+                        if function.name != "main" || function.return_type.is_some() {
+                            return Err("HALT is only valid in Unit main".to_string());
+                        }
                         if depth != 0 {
                             return Err(format!(
                                 "terminal instruction {} leaves {} value(s) on the stack",
                                 index, depth
                             ));
-                        }
-                        if matches!(self.instructions[index], Instruction::Halt)
-                            && function.name != "main"
-                        {
-                            return Err("HALT is only valid in main".to_string());
                         }
                         has_terminal = true;
                     }
@@ -1576,19 +1587,21 @@ impl Bytecode {
                     Type::Bool => 'B',
                 })
                 .collect();
+            let return_type = match function.return_type {
+                None => 'U',
+                Some(Type::Int) => 'I',
+                Some(Type::Text) => 'T',
+                Some(Type::Bool) => 'B',
+            };
             output.push_str(&format!(
-                "FUNCTION {} {} {} {} {}\n",
+                "FUNCTION {} {} {} {} {} {}\\n",
                 encode_hex(function.name.as_bytes()),
                 function.entry,
                 function.end,
                 function.local_count,
-                if parameter_types.is_empty() {
-                    "-"
-                } else {
-                    &parameter_types
-                }
+                if parameter_types.is_empty() { "-" } else { &parameter_types },
+                return_type
             ));
-        }
         output.push_str("INSTRUCTIONS\n");
         for instruction in &self.instructions {
             let line = match instruction {
@@ -1632,7 +1645,7 @@ impl Bytecode {
         }
         let mut lines = source.lines();
         if lines.next() != Some(BYTECODE_HEADER) {
-            return Err("invalid bytecode header; expected OTBC 2".to_string());
+            return Err("invalid bytecode header; expected OTBC 3".to_string());
         }
         let function_count = lines
             .next()
@@ -1652,7 +1665,7 @@ impl Bytecode {
                 .next()
                 .ok_or_else(|| "truncated function table".to_string())?;
             let parts: Vec<&str> = line.split_whitespace().collect();
-            if parts.len() != 6 || parts[0] != "FUNCTION" {
+            if parts.len() != 7 || parts[0] != "FUNCTION" {
                 return Err(format!("invalid function metadata at line {}", index + 3));
             }
             let name = String::from_utf8(decode_hex(parts[1])?)
@@ -1679,12 +1692,20 @@ impl Bytecode {
                     })
                     .collect::<Result<Vec<_>, _>>()?
             };
+            let return_type = match parts[6] {
+                "U" => None,
+                "I" => Some(Type::Int),
+                "T" => Some(Type::Text),
+                "B" => Some(Type::Bool),
+                _ => return Err("unknown return type in function metadata".to_string()),
+            };
             functions.push(FunctionInfo {
                 name,
                 entry,
                 end,
                 local_count,
                 parameter_types,
+                return_type,
             });
         }
         if lines.next() != Some("INSTRUCTIONS") {
@@ -1813,6 +1834,17 @@ enum Value {
     Int(i64),
     Text(String),
     Bool(bool),
+}
+
+impl Value {
+    fn matches_type(&self, ty: Type) -> bool {
+        matches!(
+            (self, ty),
+            (Value::Int(_), Type::Int)
+                | (Value::Text(_), Type::Text)
+                | (Value::Bool(_), Type::Bool)
+        )
+    }
 }
 
 fn pop_value(stack: &mut Vec<Value>) -> Result<Value, String> {
@@ -2018,6 +2050,17 @@ pub fn execute<W: Write>(bytecode: &Bytecode, output: &mut W) -> Result<(), Stri
                     arguments.push(pop_value(&mut stack)?);
                 }
                 arguments.reverse();
+                for (index, (value, expected_type)) in
+                    arguments.iter().zip(callee.parameter_types.iter()).enumerate()
+                {
+                    if !value.matches_type(*expected_type) {
+                        return Err(format!(
+                            "runtime argument {} for function '{}' has the wrong type",
+                            index + 1,
+                            callee.name
+                        ));
+                    }
+                }
                 let mut locals = vec![None; callee.local_count as usize];
                 for (slot, value) in arguments.into_iter().enumerate() {
                     locals[slot] = Some(value);
@@ -2029,9 +2072,28 @@ pub fn execute<W: Write>(bytecode: &Bytecode, output: &mut W) -> Result<(), Stri
                 });
             }
             Instruction::Return => {
+                let returning_function = &bytecode.functions[function_index];
+                let returned_value = if let Some(expected_type) = returning_function.return_type {
+                    let value = pop_value(&mut stack)?;
+                    if !value.matches_type(expected_type) {
+                        return Err(format!(
+                            "runtime return from '{}' has the wrong type",
+                            returning_function.name
+                        ));
+                    }
+                    Some(value)
+                } else {
+                    None
+                };
                 frames.pop();
                 if frames.is_empty() {
+                    if returned_value.is_some() {
+                        return Err("main cannot return a value".to_string());
+                    }
                     return Ok(());
+                }
+                if let Some(value) = returned_value {
+                    stack.push(value);
                 }
             }
             Instruction::Halt => {
@@ -2065,6 +2127,7 @@ mod tests {
                 end,
                 local_count,
                 parameter_types: Vec::new(),
+                return_type: None,
             }],
             instructions,
         }
