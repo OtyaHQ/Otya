@@ -1125,7 +1125,7 @@ fn count() -> I32 {
 
     #[test]
     fn reports_unterminated_text_with_source_position() {
-        let error = parse("fn main() {\n    print(\"unfinished);\n}")
+        let error = parse("fn main() {\n    print(\"unfinished);")
             .expect_err("unterminated text must fail");
 
         assert!(error.message.contains("unterminated text literal"));
