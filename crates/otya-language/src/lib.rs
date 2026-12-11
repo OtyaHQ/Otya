@@ -988,9 +988,12 @@ impl Compiler {
                 Ok(false)
             }
             Statement::Return(value) => {
-                if let Some(expression) = value {
-                    self.expression(expression)?;
-                    self.instructions.push(Instruction::Pop);
+                if value.is_some() {
+                    return Err(Diagnostic::new(
+                        1,
+                        1,
+                        "Unit functions cannot return a value",
+                    ));
                 }
                 self.instructions.push(Instruction::Return);
                 Ok(true)
@@ -1218,7 +1221,24 @@ impl Bytecode {
         }
 
         let mut names = std::collections::HashSet::new();
-        for (function_index, function) in self.functions.iter().enumerate() {
+        let mut ranges: Vec<(usize, usize)> = self
+            .functions
+            .iter()
+            .map(|function| (function.entry, function.end))
+            .collect();
+        ranges.sort_unstable();
+        let mut next_entry = 0usize;
+        for (entry, end) in ranges {
+            if entry != next_entry {
+                return Err("function instruction ranges overlap or leave gaps".to_string());
+            }
+            next_entry = end;
+        }
+        if next_entry != instruction_count {
+            return Err("function instruction ranges do not cover all bytecode".to_string());
+        }
+
+        for function in &self.functions {
             if !names.insert(function.name.as_str()) {
                 return Err(format!("duplicate function '{}'", function.name));
             }
@@ -1309,6 +1329,9 @@ impl Bytecode {
                         let called = self.functions.get(*target).ok_or_else(|| {
                             format!("CALL at instruction {} references unknown function {}", index, target)
                         })?;
+                        if called.name == "main" {
+                            return Err("CALL cannot target main".to_string());
+                        }
                         verify_stack(&mut depth, called.parameter_types.len(), index)?;
                         successors.push(index + 1);
                     }
@@ -1367,10 +1390,6 @@ impl Bytecode {
             }
             if depths.iter().any(Option::is_none) {
                 return Err(format!("function '{}' contains unreachable instructions", function.name));
-            }
-            if function_index == 0 && function.name != "main" {
-                // Function order is not semantically significant; main is
-                // located by name when the VM starts execution.
             }
         }
         Ok(())
@@ -1546,8 +1565,6 @@ impl Bytecode {
         bytecode.verify()?;
         Ok(bytecode)
     }
-}
-
 }
 
 fn encode_hex(bytes: &[u8]) -> String {
@@ -1782,6 +1799,20 @@ mod tests {
         String::from_utf8(output).map_err(|error| error.to_string())
     }
 
+    fn test_bytecode(local_count: u16, instructions: Vec<Instruction>) -> Bytecode {
+        let end = instructions.len();
+        Bytecode {
+            functions: vec![FunctionInfo {
+                name: "main".to_string(),
+                entry: 0,
+                end,
+                local_count,
+                parameter_types: Vec::new(),
+            }],
+            instructions,
+        }
+    }
+
     #[test]
     fn compiles_and_runs_hello_world() {
         let source = r#"
@@ -1815,6 +1846,104 @@ mod tests {
             }
         "#;
         assert_eq!(run_source(source).unwrap(), "true\n");
+    }
+
+    #[test]
+    fn calls_functions_with_typed_parameters_and_separate_frames() {
+        let source = r#"
+            use std::io;
+            fn main() {
+                let label: Text = "Otya";
+                announce(label);
+                report(3, true);
+            }
+            fn announce(name: Text) {
+                io::println(name);
+            }
+            fn report(count: I32, enabled: Bool) {
+                if enabled {
+                    io::println(count);
+                }
+            }
+        "#;
+        assert_eq!(run_source(source).unwrap(), "Otya\n3\n");
+    }
+
+    #[test]
+    fn resolves_forward_function_calls_and_nested_calls() {
+        let source = r#"
+            use std::io;
+            fn main() {
+                first("ready");
+            }
+            fn first(message: Text) {
+                second(message);
+            }
+            fn second(message: Text) {
+                io::println(message);
+            }
+        "#;
+        assert_eq!(run_source(source).unwrap(), "ready\n");
+    }
+
+    #[test]
+    fn rejects_wrong_function_argument_count_and_type() {
+        let count_error = compile_source(
+            "fn main() { greet(); } fn greet(name: Text) {}",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(count_error.contains("expects 1 argument"));
+
+        let type_error = compile_source(
+            "fn main() { greet(42); } fn greet(name: Text) {}",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(type_error.contains("expects argument type Text"));
+    }
+
+    #[test]
+    fn rejects_duplicate_function_names_and_duplicate_parameters() {
+        let function_error = compile_source("fn main() {} fn main() {}")
+            .unwrap_err()
+            .to_string();
+        assert!(function_error.contains("declared more than once"));
+
+        let parameter_error = compile_source("fn main() {} fn greet(x: I32, x: Text) {}")
+            .unwrap_err()
+            .to_string();
+        assert!(parameter_error.contains("duplicate parameter"));
+    }
+
+    #[test]
+    fn bounds_recursive_function_call_depth() {
+        let source = "fn main() { repeat(); } fn repeat() { repeat(); }";
+        let bytecode = compile_source(source).unwrap();
+        let error = execute(&bytecode, &mut Vec::new()).unwrap_err();
+        assert!(error.contains("maximum function call depth"));
+    }
+
+    #[test]
+    fn rejects_values_returned_from_unit_functions() {
+        let error = compile_source("fn main() { greet(); } fn greet() { return 1; }")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("Unit functions cannot return a value"));
+    }
+
+    #[test]
+    fn bytecode_round_trip_preserves_user_functions() {
+        let source = r#"
+            use std::io;
+            fn main() { greet("round trip"); }
+            fn greet(value: Text) { io::println(value); }
+        "#;
+        let bytecode = compile_source(source).unwrap();
+        let decoded = Bytecode::deserialize(&bytecode.serialize()).unwrap();
+        let mut output = Vec::new();
+        execute(&decoded, &mut output).unwrap();
+        assert_eq!(String::from_utf8(output).unwrap(), "round trip\n");
     }
 
     #[test]
@@ -1869,48 +1998,42 @@ mod tests {
     #[test]
     fn rejects_unsupported_entry_points() {
         let error = compile_source("fn start() {}").unwrap_err().to_string();
-        assert!(error.contains("only fn main()"));
+        assert!(error.contains("requires a fn main()"));
     }
 
     #[test]
     fn rejects_bytecode_stack_underflow_before_execution() {
-        let bytecode = Bytecode {
-            local_count: 0,
-            instructions: vec![Instruction::Pop, Instruction::Halt],
-        };
+        let bytecode = test_bytecode(0, vec![Instruction::Pop, Instruction::Halt]);
         let error = bytecode.verify().unwrap_err();
         assert!(error.contains("stack underflow"));
     }
 
     #[test]
     fn rejects_invalid_local_slots_before_execution() {
-        let bytecode = Bytecode {
-            local_count: 1,
-            instructions: vec![Instruction::Load(1), Instruction::Print, Instruction::Halt],
-        };
+        let bytecode = test_bytecode(
+            1,
+            vec![Instruction::Load(1), Instruction::Print, Instruction::Halt],
+        );
         let error = bytecode.verify().unwrap_err();
         assert!(error.contains("invalid local slot"));
     }
 
     #[test]
     fn rejects_instructions_after_terminal_opcode() {
-        let bytecode = Bytecode {
-            local_count: 0,
-            instructions: vec![Instruction::Halt, Instruction::PushInt(1)],
-        };
+        let bytecode = test_bytecode(0, vec![Instruction::Halt, Instruction::PushInt(1)]);
         let error = bytecode.verify().unwrap_err();
         assert!(error.contains("unreachable instructions"));
     }
 
     #[test]
     fn rejects_terminal_with_unbalanced_stack() {
-        let bytecode = Bytecode {
-            local_count: 0,
-            instructions: vec![
+        let bytecode = test_bytecode(
+            0,
+            vec![
                 Instruction::PushText("leftover".to_string()),
                 Instruction::Halt,
             ],
-        };
+        );
         let error = bytecode.verify().unwrap_err();
         assert!(error.contains("leaves 1 value"));
     }
@@ -1987,10 +2110,7 @@ mod tests {
 
     #[test]
     fn rejects_invalid_jump_targets_before_execution() {
-        let bytecode = Bytecode {
-            local_count: 0,
-            instructions: vec![Instruction::Jump(10), Instruction::Halt],
-        };
+        let bytecode = test_bytecode(0, vec![Instruction::Jump(10), Instruction::Halt]);
         assert!(
             bytecode
                 .verify()
