@@ -2,6 +2,7 @@
 members = [
     "crates/otya-engine-core",
     "crates/otya-engine-contracts",
+    "crates/otya-engine-events",
     "crates/otya-engine-cli",
     "crates/otya-engine-storage-sqlite",
     "crates/otya-engine-sdk",
