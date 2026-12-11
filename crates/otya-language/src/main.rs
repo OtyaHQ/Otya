@@ -75,13 +75,13 @@ fn create_project(name: &str) -> Result<(), String> {
     )
     .map_err(|error| format!("cannot write src/main.ot: {}", error))?;
     println!("Created Otya project '{}'.", name);
-    println!("Next: cd {} && otya-lang check", name);
+    println!("Next: cd {} && otya lang check", name);
     Ok(())
 }
 
 fn print_usage() {
     println!(
-        "Otya {} — bootstrap compiler\n\nUSAGE:\n  otya-lang new <name>\n  otya-lang check [file.ot|project-directory]\n  otya-lang build [file.ot|project-directory]\n  otya-lang run [file.ot|file.otbc|project-directory]\n  otya-lang doctor\n  otya-lang --version\n\nThe compiler supports fn main(), typed functions and returns, scoped variables, if/else, while,\ninteger arithmetic, booleans, text, comparisons, and io::println. Unsupported syntax is rejected.",
+        "Otya {} — standalone compatibility alias\n\nPrefer the unified command: otya lang <new|check|build|run|doctor>\n\nUSAGE:\n  otya-lang new <name>\n  otya-lang check [file.ot|project-directory]\n  otya-lang build [file.ot|project-directory]\n  otya-lang run [file.ot|file.otbc|project-directory]\n  otya-lang doctor\n  otya-lang --version\n\nThe compiler supports fn main(), typed functions and returns, scoped variables, if/else, while,\ninteger arithmetic, booleans, text, comparisons, and io::println. Unsupported syntax is rejected.",
         VERSION
     );
 }
