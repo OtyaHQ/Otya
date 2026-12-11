@@ -2,7 +2,7 @@
 
 **Otya is an integrated systems platform, language and operating environment.**
 
-> Status: experimental prototype. The repository now contains a Rust workspace, an initial `.ot` lexer/parser, a syntax-check CLI, parser tests, and CI. It is not yet a type-checking or code-generating compiler, an executable runtime, an installable engine, a released operating system, or a security-certified platform.
+> Status: experimental prototype. The Rust bootstrap now includes an `.ot` lexer/parser, static name resolution and type checking, a CLI check command, automated tests and CI. It is not yet a WebAssembly code-generating compiler, executable Otya runtime, installable engine, released operating system or security-certified platform.
 
 ## One platform, several layers
 
@@ -44,7 +44,7 @@ These are starting decisions for the prototype. They must be validated with work
 
 ## Example direction
 
-The following Otya 0.1 example is accepted by the current syntax parser. It is not yet type-checked, compiled to WebAssembly, or executed.
+The following Otya 0.1 example is accepted by the current parser and static type checker. It is not yet compiled to WebAssembly or executed.
 
 ~~~ot
 module hello;
@@ -90,7 +90,7 @@ Third-party APIs and services are integrations, not guarantees. An adapter must 
 
 ## Development status
 
-The architecture and language draft are in place. The first Rust implementation now tokenizes and parses the supported `.ot` subset, reports source-positioned syntax errors, and exposes `otya check <file.ot>`. The workspace has seven parser tests and a GitHub Actions gate for formatting and tests. The next compiler milestones are name resolution, type checking, stronger diagnostics and a portable code-generation target. Runtime execution, capability enforcement, engine services and OS packaging have not been implemented yet.
+The architecture and language draft are in place. The Rust bootstrap tokenizes and parses `.ot` source, performs static name resolution and type checking for functions, primitive types, local variables, mutability, calls, conditions and return paths, and exposes `otya check <file.ot>`. Parser and semantic tests run through GitHub Actions. The next compiler milestone is a verified WebAssembly code-generation target. Runtime execution, capability enforcement, engine services and OS packaging have not been implemented yet.
 
 No release should be described as production-ready until its supported platforms, installation and recovery flows, upgrade behavior, security boundaries, compatibility policy and test evidence are published.
 
