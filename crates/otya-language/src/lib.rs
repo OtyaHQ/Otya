@@ -11,7 +11,7 @@ use std::{
     io::Write,
 };
 
-const BYTECODE_HEADER: &str = "OTBC 1";
+const BYTECODE_HEADER: &str = "OTBC 2";
 const MAX_SOURCE_BYTES: usize = 1_048_576;
 const MAX_BYTECODE_BYTES: usize = 1_048_576;
 const MAX_INSTRUCTIONS: usize = 100_000;
@@ -327,6 +327,10 @@ enum Statement {
     Print(Expr),
     Expression(Expr),
     Return(Option<Expr>),
+    Call {
+        name: String,
+        arguments: Vec<Expr>,
+    },
     If {
         condition: Expr,
         then_branch: Vec<Statement>,
@@ -336,6 +340,24 @@ enum Statement {
         condition: Expr,
         body: Vec<Statement>,
     },
+}
+ 
+#[derive(Debug, Clone)]
+struct Parameter {
+    name: String,
+    ty: Type,
+}
+
+#[derive(Debug, Clone)]
+struct FunctionAst {
+    name: String,
+    parameters: Vec<Parameter>,
+    body: Vec<Statement>,
+}
+
+#[derive(Debug, Clone)]
+struct Program {
+    functions: Vec<FunctionAst>,
 }
 
 struct Parser {
@@ -348,42 +370,83 @@ impl Parser {
         Self { tokens, current: 0 }
     }
 
-    fn parse(mut self) -> Result<Vec<Statement>, Diagnostic> {
+
+    fn parse(mut self) -> Result<Program, Diagnostic> {
         while self.matches(TokenKind::Module) || self.matches(TokenKind::Use) {
             while !self.check(TokenKind::Semicolon) && !self.check(TokenKind::Eof) {
                 self.advance();
             }
             self.consume(TokenKind::Semicolon, "expected ';' after declaration")?;
         }
-        self.consume(TokenKind::Fn, "expected 'fn main()' entry point")?;
-        let function = self
-            .consume(TokenKind::Ident, "expected function name")?
-            .clone();
-        if function.lexeme != "main" {
-            return Err(Diagnostic::at(
-                &function,
-                "the bootstrap compiler currently supports only fn main()",
-            ));
-        }
-        self.consume(TokenKind::LParen, "expected '(' after main")?;
-        self.consume(
-            TokenKind::RParen,
-            "the bootstrap compiler currently supports no function parameters",
-        )?;
-        if self.matches(TokenKind::Arrow) {
-            let return_type = self
-                .consume(TokenKind::Ident, "expected return type after '->'")?
+
+        let mut functions = Vec::new();
+        while !self.check(TokenKind::Eof) {
+            self.consume(TokenKind::Fn, "expected a function declaration")?;
+            let name = self
+                .consume(TokenKind::Ident, "expected function name")?
+                .lexeme
                 .clone();
-            if return_type.lexeme != "Unit" {
-                return Err(Diagnostic::at(
-                    &return_type,
-                    "main must return Unit in this compiler version",
-                ));
+            self.consume(TokenKind::LParen, "expected '(' after function name")?;
+            let mut parameters = Vec::new();
+            if !self.check(TokenKind::RParen) {
+                loop {
+                    let parameter_name = self
+                        .consume(TokenKind::Ident, "expected parameter name")?
+                        .lexeme
+                        .clone();
+                    self.consume(TokenKind::Colon, "function parameters require an explicit type")?;
+                    let type_token = self
+                        .consume(TokenKind::Ident, "expected parameter type")?
+                        .clone();
+                    let ty = Type::from_name(&type_token.lexeme).ok_or_else(|| {
+                        Diagnostic::at(
+                            &type_token,
+                            format!(
+                                "unsupported parameter type '{}'; supported types are I32, I64, Text and Bool",
+                                type_token.lexeme
+                            ),
+                        )
+                    })?;
+                    if parameters.iter().any(|parameter: &Parameter| parameter.name == parameter_name) {
+                        return Err(Diagnostic::new(1, 1, format!("duplicate parameter '{}'", parameter_name)));
+                    }
+                    parameters.push(Parameter {
+                        name: parameter_name,
+                        ty,
+                    });
+                    if !self.matches(TokenKind::Comma) {
+                        break;
+                    }
+                }
             }
+            self.consume(TokenKind::RParen, "expected ')' after function parameters")?;
+
+            if self.matches(TokenKind::Arrow) {
+                let return_type = self
+                    .consume(TokenKind::Ident, "expected return type after '->'")?
+                    .clone();
+                if return_type.lexeme != "Unit" {
+                    return Err(Diagnostic::at(
+                        &return_type,
+                        "the function bootstrap currently supports Unit return types only",
+                    ));
+                }
+            }
+            if name == "main" && !parameters.is_empty() {
+                return Err(Diagnostic::new(1, 1, "fn main() must not have parameters"));
+            }
+            let body = self.block()?;
+            functions.push(FunctionAst {
+                name,
+                parameters,
+                body,
+            });
         }
-        let statements = self.block()?;
-        self.consume(TokenKind::Eof, "unexpected content after main function")?;
-        Ok(statements)
+
+        if !functions.iter().any(|function| function.name == "main") {
+            return Err(Diagnostic::new(1, 1, "program requires a fn main() entry point"));
+        }
+        Ok(Program { functions })
     }
 
     fn block(&mut self) -> Result<Vec<Statement>, Diagnostic> {
@@ -480,6 +543,22 @@ impl Parser {
             self.consume(TokenKind::RParen, "expected ')' after print value")?;
             self.consume(TokenKind::Semicolon, "expected ';' after print statement")?;
             return Ok(Statement::Print(value));
+        }
+        if self.check(TokenKind::Ident) && self.peek_next().kind == TokenKind::LParen {
+            let name = self.advance().lexeme.clone();
+            self.advance();
+            let mut arguments = Vec::new();
+            if !self.check(TokenKind::RParen) {
+                loop {
+                    arguments.push(self.expression(0)?);
+                    if !self.matches(TokenKind::Comma) {
+                        break;
+                    }
+                }
+            }
+            self.consume(TokenKind::RParen, "expected ')' after function arguments")?;
+            self.consume(TokenKind::Semicolon, "expected ';' after function call")?;
+            return Ok(Statement::Call { name, arguments });
         }
         let expression = self.expression(0)?;
         self.consume(TokenKind::Semicolon, "expected ';' after expression")?;
@@ -614,13 +693,23 @@ enum Instruction {
     Pop,
     JumpIfFalse(usize),
     Jump(usize),
+    Call(usize),
     Return,
     Halt,
 }
 
 #[derive(Debug, Clone)]
-pub struct Bytecode {
+struct FunctionInfo {
+    name: String,
+    entry: usize,
+    end: usize,
     local_count: u16,
+    parameter_types: Vec<Type>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Bytecode {
+    functions: Vec<FunctionInfo>,
     instructions: Vec<Instruction>,
 }
 
@@ -628,40 +717,123 @@ struct Compiler {
     scopes: Vec<HashMap<String, Variable>>,
     next_slot: u16,
     instructions: Vec<Instruction>,
+    function_signatures: HashMap<String, (usize, Vec<Type>)>,
 }
 
+
 impl Compiler {
-    fn new() -> Self {
+    fn new(function_signatures: HashMap<String, (usize, Vec<Type>)>) -> Self {
         Self {
             scopes: vec![HashMap::new()],
             next_slot: 0,
             instructions: Vec::new(),
+            function_signatures,
         }
     }
 
-    fn compile(mut self, statements: Vec<Statement>) -> Result<Bytecode, Diagnostic> {
-        let returned = self.compile_statements(&statements)?;
-        if !returned {
-            self.instructions.push(Instruction::Halt);
+    fn compile(program: Program) -> Result<Bytecode, Diagnostic> {
+        let mut names = HashMap::new();
+        for (index, function) in program.functions.iter().enumerate() {
+            if names.insert(function.name.clone(), index).is_some() {
+                return Err(Diagnostic::new(
+                    1,
+                    1,
+                    format!("function '{}' is declared more than once", function.name),
+                ));
+            }
         }
-        if self.instructions.len() > MAX_INSTRUCTIONS {
-            return Err(Diagnostic::new(
-                1,
-                1,
-                "program exceeds the bootstrap instruction limit",
-            ));
+        let main_index = *names
+            .get("main")
+            .ok_or_else(|| Diagnostic::new(1, 1, "program requires a fn main() entry point"))?;
+        if !program.functions[main_index].parameters.is_empty() {
+            return Err(Diagnostic::new(1, 1, "fn main() must not have parameters"));
         }
-        if self.next_slot > MAX_LOCAL_COUNT {
-            return Err(Diagnostic::new(
-                1,
-                1,
-                "program exceeds the bootstrap local-variable limit",
-            ));
+
+        let signatures: HashMap<String, (usize, Vec<Type>)> = program
+            .functions
+            .iter()
+            .enumerate()
+            .map(|(index, function)| {
+                (
+                    function.name.clone(),
+                    (
+                        index,
+                        function.parameters.iter().map(|parameter| parameter.ty).collect(),
+                    ),
+                )
+            })
+            .collect();
+
+        let mut instructions = Vec::new();
+        let mut functions = Vec::new();
+        for function in &program.functions {
+            let mut compiler = Compiler::new(signatures.clone());
+            for parameter in &function.parameters {
+                if compiler.next_slot >= MAX_LOCAL_COUNT {
+                    return Err(Diagnostic::new(
+                        1,
+                        1,
+                        "function exceeds the bootstrap local-variable limit",
+                    ));
+                }
+                let slot = compiler.next_slot;
+                compiler.next_slot += 1;
+                compiler.scopes[0].insert(
+                    parameter.name.clone(),
+                    Variable {
+                        slot,
+                        ty: parameter.ty,
+                        mutable: false,
+                    },
+                );
+            }
+
+            let entry = instructions.len();
+            let returned = compiler.compile_statements(&function.body)?;
+            if !returned {
+                compiler.instructions.push(if function.name == "main" {
+                    Instruction::Halt
+                } else {
+                    Instruction::Return
+                });
+            }
+            if compiler.next_slot > MAX_LOCAL_COUNT {
+                return Err(Diagnostic::new(
+                    1,
+                    1,
+                    "function exceeds the bootstrap local-variable limit",
+                ));
+            }
+            let end = entry + compiler.instructions.len();
+            functions.push(FunctionInfo {
+                name: function.name.clone(),
+                entry,
+                end,
+                local_count: compiler.next_slot,
+                parameter_types: function.parameters.iter().map(|parameter| parameter.ty).collect(),
+            });
+            instructions.extend(compiler.instructions);
+            if instructions.len() > MAX_INSTRUCTIONS {
+                return Err(Diagnostic::new(
+                    1,
+                    1,
+                    "program exceeds the bootstrap instruction limit",
+                ));
+            }
         }
-        Ok(Bytecode {
-            local_count: self.next_slot,
-            instructions: self.instructions,
-        })
+
+        let bytecode = Bytecode {
+            functions,
+            instructions,
+        };
+        bytecode.verify().map_err(|error| {
+            Diagnostic::new(
+                1,
+                1,
+                format!("compiler emitted invalid bootstrap bytecode: {error}"),
+            )
+        })?;
+        Ok(bytecode)
     }
 
     fn compile_statements(&mut self, statements: &[Statement]) -> Result<bool, Diagnostic> {
@@ -673,7 +845,7 @@ impl Compiler {
                 return Err(Diagnostic::new(
                     1,
                     1,
-                    "program exceeds the bootstrap instruction limit",
+                    "function exceeds the bootstrap instruction limit",
                 ));
             }
         }
@@ -771,6 +943,43 @@ impl Compiler {
             Statement::Print(value) => {
                 self.expression(value)?;
                 self.instructions.push(Instruction::Print);
+                Ok(false)
+            }
+            Statement::Call { name, arguments } => {
+                let (function_index, expected_types) = self
+                    .function_signatures
+                    .get(name)
+                    .cloned()
+                    .ok_or_else(|| Diagnostic::new(1, 1, format!("unknown function '{}'", name)))?;
+                if name == "main" {
+                    return Err(Diagnostic::new(1, 1, "fn main() cannot be called directly"));
+                }
+                if arguments.len() != expected_types.len() {
+                    return Err(Diagnostic::new(
+                        1,
+                        1,
+                        format!(
+                            "function '{}' expects {} argument(s), received {}",
+                            name,
+                            expected_types.len(),
+                            arguments.len()
+                        ),
+                    ));
+                }
+                for (argument, expected_type) in arguments.iter().zip(expected_types.iter()) {
+                    let actual_type = self.expression(argument)?;
+                    if actual_type != *expected_type {
+                        return Err(Diagnostic::new(
+                            1,
+                            1,
+                            format!(
+                                "function '{}' expects argument type {:?}, received {:?}",
+                                name, expected_type, actual_type
+                            ),
+                        ));
+                    }
+                }
+                self.instructions.push(Instruction::Call(function_index));
                 Ok(false)
             }
             Statement::Expression(value) => {
@@ -969,7 +1178,7 @@ pub fn compile_source(source: &str) -> Result<Bytecode, Diagnostic> {
             "source file exceeds the 1 MiB bootstrap limit",
         ));
     }
-    let bytecode = Compiler::new().compile(Parser::new(lex(source)?).parse()?)?;
+    let bytecode = Compiler::compile(Parser::new(lex(source)?).parse()?)?;
     bytecode.verify().map_err(|error| {
         Diagnostic::new(
             1,
@@ -991,10 +1200,11 @@ fn verify_stack(depth: &mut usize, needed: usize, instruction: usize) -> Result<
     Ok(())
 }
 
+
 impl Bytecode {
     pub fn verify(&self) -> Result<(), String> {
-        if self.local_count > MAX_LOCAL_COUNT {
-            return Err("bytecode local-variable count exceeds the runtime limit".to_string());
+        if self.functions.is_empty() || self.functions.len() > 4_096 {
+            return Err("bytecode function table is empty or exceeds the runtime limit".to_string());
         }
         let instruction_count = self.instructions.len();
         if instruction_count == 0 || instruction_count > MAX_INSTRUCTIONS {
@@ -1002,135 +1212,200 @@ impl Bytecode {
                 "bytecode instruction count is empty or exceeds the runtime limit".to_string(),
             );
         }
+        let main_count = self.functions.iter().filter(|function| function.name == "main").count();
+        if main_count != 1 {
+            return Err("bytecode must contain exactly one main function".to_string());
+        }
 
-        // Verify stack safety across every reachable control-flow path. A
-        // branch target must be valid and all paths joining at one instruction
-        // must agree on stack depth.
-        let mut depths = vec![None; instruction_count];
-        let mut queue = VecDeque::new();
-        depths[0] = Some(0usize);
-        queue.push_back(0usize);
-        let mut has_terminal = false;
-
-        while let Some(index) = queue.pop_front() {
-            let mut depth = depths[index].expect("queued instructions have a stack depth");
-            let mut successors = Vec::with_capacity(2);
-            match &self.instructions[index] {
-                Instruction::PushInt(_) | Instruction::PushText(_) | Instruction::PushBool(_) => {
-                    depth += 1;
-                    successors.push(index + 1);
-                }
-                Instruction::Load(slot) => {
-                    if *slot >= self.local_count {
-                        return Err(format!(
-                            "LOAD at instruction {} references invalid local slot {}",
-                            index, slot
-                        ));
-                    }
-                    depth += 1;
-                    successors.push(index + 1);
-                }
-                Instruction::Store(slot) => {
-                    if *slot >= self.local_count {
-                        return Err(format!(
-                            "STORE at instruction {} references invalid local slot {}",
-                            index, slot
-                        ));
-                    }
-                    verify_stack(&mut depth, 1, index)?;
-                    successors.push(index + 1);
-                }
-                Instruction::Add
-                | Instruction::Subtract
-                | Instruction::Multiply
-                | Instruction::Divide
-                | Instruction::Remainder
-                | Instruction::Equal
-                | Instruction::NotEqual
-                | Instruction::Less
-                | Instruction::LessEqual
-                | Instruction::Greater
-                | Instruction::GreaterEqual => {
-                    verify_stack(&mut depth, 2, index)?;
-                    depth += 1;
-                    successors.push(index + 1);
-                }
-                Instruction::Negate | Instruction::Not => {
-                    verify_stack(&mut depth, 1, index)?;
-                    depth += 1;
-                    successors.push(index + 1);
-                }
-                Instruction::Print | Instruction::Pop => {
-                    verify_stack(&mut depth, 1, index)?;
-                    successors.push(index + 1);
-                }
-                Instruction::JumpIfFalse(target) => {
-                    verify_stack(&mut depth, 1, index)?;
-                    successors.push(*target);
-                    successors.push(index + 1);
-                }
-                Instruction::Jump(target) => successors.push(*target),
-                Instruction::Return | Instruction::Halt => {
-                    if depth != 0 {
-                        return Err(format!(
-                            "terminal instruction {} leaves {} value(s) on the stack",
-                            index, depth
-                        ));
-                    }
-                    has_terminal = true;
-                }
+        let mut names = std::collections::HashSet::new();
+        for (function_index, function) in self.functions.iter().enumerate() {
+            if !names.insert(function.name.as_str()) {
+                return Err(format!("duplicate function '{}'", function.name));
+            }
+            if function.entry >= function.end || function.end > instruction_count {
+                return Err(format!("function '{}' has invalid instruction bounds", function.name));
+            }
+            if function.local_count > MAX_LOCAL_COUNT
+                || function.parameter_types.len() > function.local_count as usize
+            {
+                return Err(format!("function '{}' has invalid local/parameter count", function.name));
+            }
+            if function.name == "main" && !function.parameter_types.is_empty() {
+                return Err("main function must not have parameters".to_string());
             }
 
-            if depth > MAX_STACK_DEPTH {
-                return Err(format!(
-                    "bytecode stack exceeds the runtime limit at instruction {}",
-                    index
-                ));
-            }
+            let mut depths = vec![None; function.end - function.entry];
+            let mut queue = VecDeque::new();
+            depths[0] = Some(0usize);
+            queue.push_back(function.entry);
+            let mut has_terminal = false;
 
-            for successor in successors {
-                if successor >= instruction_count {
+            while let Some(index) = queue.pop_front() {
+                if index < function.entry || index >= function.end {
                     return Err(format!(
-                        "control flow from instruction {} targets invalid instruction {}",
-                        index, successor
+                        "control flow escaped function '{}' at instruction {}",
+                        function.name, index
                     ));
                 }
-                match depths[successor] {
-                    Some(existing) if existing != depth => {
+                let local_index = index - function.entry;
+                let mut depth = depths[local_index].expect("queued instructions have a stack depth");
+                let mut successors = Vec::with_capacity(2);
+                match &self.instructions[index] {
+                    Instruction::PushInt(_) | Instruction::PushText(_) | Instruction::PushBool(_) => {
+                        depth += 1;
+                        successors.push(index + 1);
+                    }
+                    Instruction::Load(slot) => {
+                        if *slot >= function.local_count {
+                            return Err(format!(
+                                "LOAD at instruction {} references invalid local slot {}",
+                                index, slot
+                            ));
+                        }
+                        depth += 1;
+                        successors.push(index + 1);
+                    }
+                    Instruction::Store(slot) => {
+                        if *slot >= function.local_count {
+                            return Err(format!(
+                                "STORE at instruction {} references invalid local slot {}",
+                                index, slot
+                            ));
+                        }
+                        verify_stack(&mut depth, 1, index)?;
+                        successors.push(index + 1);
+                    }
+                    Instruction::Add
+                    | Instruction::Subtract
+                    | Instruction::Multiply
+                    | Instruction::Divide
+                    | Instruction::Remainder
+                    | Instruction::Equal
+                    | Instruction::NotEqual
+                    | Instruction::Less
+                    | Instruction::LessEqual
+                    | Instruction::Greater
+                    | Instruction::GreaterEqual => {
+                        verify_stack(&mut depth, 2, index)?;
+                        depth += 1;
+                        successors.push(index + 1);
+                    }
+                    Instruction::Negate | Instruction::Not => {
+                        verify_stack(&mut depth, 1, index)?;
+                        depth += 1;
+                        successors.push(index + 1);
+                    }
+                    Instruction::Print | Instruction::Pop => {
+                        verify_stack(&mut depth, 1, index)?;
+                        successors.push(index + 1);
+                    }
+                    Instruction::JumpIfFalse(target) => {
+                        verify_stack(&mut depth, 1, index)?;
+                        successors.push(*target);
+                        successors.push(index + 1);
+                    }
+                    Instruction::Jump(target) => successors.push(*target),
+                    Instruction::Call(target) => {
+                        let called = self.functions.get(*target).ok_or_else(|| {
+                            format!("CALL at instruction {} references unknown function {}", index, target)
+                        })?;
+                        verify_stack(&mut depth, called.parameter_types.len(), index)?;
+                        successors.push(index + 1);
+                    }
+                    Instruction::Return | Instruction::Halt => {
+                        if depth != 0 {
+                            return Err(format!(
+                                "terminal instruction {} leaves {} value(s) on the stack",
+                                index, depth
+                            ));
+                        }
+                        if matches!(self.instructions[index], Instruction::Halt)
+                            && function.name != "main"
+                        {
+                            return Err("HALT is only valid in main".to_string());
+                        }
+                        has_terminal = true;
+                    }
+                }
+
+                if depth > MAX_STACK_DEPTH {
+                    return Err(format!(
+                        "bytecode stack exceeds the runtime limit at instruction {}",
+                        index
+                    ));
+                }
+
+                for successor in successors {
+                    if successor < function.entry || successor >= function.end {
                         return Err(format!(
-                            "inconsistent stack depth at instruction {}: {} and {}",
-                            successor, existing, depth
+                            "control flow from instruction {} targets invalid instruction {}",
+                            index, successor
                         ));
                     }
-                    Some(_) => {}
-                    None => {
-                        depths[successor] = Some(depth);
-                        queue.push_back(successor);
+                    let next = successor - function.entry;
+                    match depths[next] {
+                        Some(existing) if existing != depth => {
+                            return Err(format!(
+                                "inconsistent stack depth at instruction {}: {} and {}",
+                                successor, existing, depth
+                            ));
+                        }
+                        Some(_) => {}
+                        None => {
+                            depths[next] = Some(depth);
+                            queue.push_back(successor);
+                        }
                     }
                 }
             }
-        }
 
-        if !has_terminal {
-            return Err(
-                "bytecode has no reachable terminal HALT or RETURN instruction".to_string(),
-            );
-        }
-        if depths.iter().any(Option::is_none) {
-            return Err("bytecode contains unreachable instructions".to_string());
+            if !has_terminal {
+                return Err(format!(
+                    "function '{}' has no reachable RETURN or HALT",
+                    function.name
+                ));
+            }
+            if depths.iter().any(Option::is_none) {
+                return Err(format!("function '{}' contains unreachable instructions", function.name));
+            }
+            if function_index == 0 && function.name != "main" {
+                // Function order is not semantically significant; main is
+                // located by name when the VM starts execution.
+            }
         }
         Ok(())
     }
 
+
     pub fn serialize(&self) -> String {
-        let mut output = format!("{}\nLOCALS {}\n", BYTECODE_HEADER, self.local_count);
+        let mut output = format!("{}\nFUNCTIONS {}\n", BYTECODE_HEADER, self.functions.len());
+        for function in &self.functions {
+            let parameter_types: String = function
+                .parameter_types
+                .iter()
+                .map(|ty| match ty {
+                    Type::Int => 'I',
+                    Type::Text => 'T',
+                    Type::Bool => 'B',
+                })
+                .collect();
+            output.push_str(&format!(
+                "FUNCTION {} {} {} {} {}\n",
+                encode_hex(function.name.as_bytes()),
+                function.entry,
+                function.end,
+                function.local_count,
+                if parameter_types.is_empty() { "-" } else { &parameter_types }
+            ));
+        }
+        output.push_str("INSTRUCTIONS\n");
         for instruction in &self.instructions {
             let line = match instruction {
-                Instruction::PushInt(v) => format!("PUSH_INT {}", v),
-                Instruction::PushText(v) => format!("PUSH_TEXT {}", encode_hex(v.as_bytes())),
-                Instruction::PushBool(v) => format!("PUSH_BOOL {}", if *v { 1 } else { 0 }),
-                Instruction::Load(v) => format!("LOAD {}", v),
-                Instruction::Store(v) => format!("STORE {}", v),
+                Instruction::PushInt(value) => format!("PUSH_INT {}", value),
+                Instruction::PushText(value) => format!("PUSH_TEXT {}", encode_hex(value.as_bytes())),
+                Instruction::PushBool(value) => format!("PUSH_BOOL {}", if *value { 1 } else { 0 }),
+                Instruction::Load(value) => format!("LOAD {}", value),
+                Instruction::Store(value) => format!("STORE {}", value),
                 Instruction::Add => "ADD".to_string(),
                 Instruction::Subtract => "SUB".to_string(),
                 Instruction::Multiply => "MUL".to_string(),
@@ -1148,6 +1423,7 @@ impl Bytecode {
                 Instruction::Pop => "POP".to_string(),
                 Instruction::JumpIfFalse(target) => format!("JUMP_IF_FALSE {}", target),
                 Instruction::Jump(target) => format!("JUMP {}", target),
+                Instruction::Call(target) => format!("CALL {}", target),
                 Instruction::Return => "RETURN".to_string(),
                 Instruction::Halt => "HALT".to_string(),
             };
@@ -1157,37 +1433,72 @@ impl Bytecode {
         output
     }
 
+
     pub fn deserialize(source: &str) -> Result<Self, String> {
         if source.len() > MAX_BYTECODE_BYTES {
             return Err("bytecode artifact exceeds the 1 MiB runtime limit".to_string());
         }
         let mut lines = source.lines();
         if lines.next() != Some(BYTECODE_HEADER) {
-            return Err("invalid bytecode header; expected OTBC 1".to_string());
+            return Err("invalid bytecode header; expected OTBC 2".to_string());
         }
-        let local_line = lines
+        let function_count = lines
             .next()
-            .ok_or_else(|| "missing LOCALS header".to_string())?;
-        let local_count = local_line
-            .strip_prefix("LOCALS ")
-            .ok_or_else(|| "invalid LOCALS header".to_string())?
-            .parse::<u16>()
-            .map_err(|_| "invalid local variable count".to_string())?;
-        if local_count > MAX_LOCAL_COUNT {
-            return Err("bytecode local-variable count exceeds the runtime limit".to_string());
+            .and_then(|line| line.strip_prefix("FUNCTIONS "))
+            .ok_or_else(|| "missing FUNCTIONS header".to_string())?
+            .parse::<usize>()
+            .map_err(|_| "invalid function count".to_string())?;
+        if function_count == 0 || function_count > 4_096 {
+            return Err("bytecode function count is empty or exceeds the runtime limit".to_string());
         }
+
+        let mut functions = Vec::with_capacity(function_count);
+        for index in 0..function_count {
+            let line = lines.next().ok_or_else(|| "truncated function table".to_string())?;
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            if parts.len() != 6 || parts[0] != "FUNCTION" {
+                return Err(format!("invalid function metadata at line {}", index + 3));
+            }
+            let name = String::from_utf8(decode_hex(parts[1])?)
+                .map_err(|_| format!("function name at line {} is not UTF-8", index + 3))?;
+            let entry = parts[2].parse::<usize>().map_err(|_| "invalid function entry".to_string())?;
+            let end = parts[3].parse::<usize>().map_err(|_| "invalid function end".to_string())?;
+            let local_count = parts[4].parse::<u16>().map_err(|_| "invalid function local count".to_string())?;
+            let parameter_types = if parts[5] == "-" {
+                Vec::new()
+            } else {
+                parts[5]
+                    .chars()
+                    .map(|value| match value {
+                        'I' => Ok(Type::Int),
+                        'T' => Ok(Type::Text),
+                        'B' => Ok(Type::Bool),
+                        _ => Err("unknown parameter type in function metadata".to_string()),
+                    })
+                    .collect::<Result<Vec<_>, _>>()?
+            };
+            functions.push(FunctionInfo {
+                name,
+                entry,
+                end,
+                local_count,
+                parameter_types,
+            });
+        }
+        if lines.next() != Some("INSTRUCTIONS") {
+            return Err("missing INSTRUCTIONS marker".to_string());
+        }
+
         let mut instructions = Vec::new();
         for (index, line) in lines.enumerate() {
             let parts: Vec<&str> = line.splitn(2, ' ').collect();
             let opcode = parts[0];
             let argument = parts.get(1).copied().unwrap_or("");
-            let bytecode_line = index + 3;
+            let bytecode_line = index + function_count + 4;
             let instruction = match opcode {
-                "PUSH_INT" => {
-                    Instruction::PushInt(argument.parse().map_err(|_| {
-                        format!("invalid integer at bytecode line {}", bytecode_line)
-                    })?)
-                }
+                "PUSH_INT" => Instruction::PushInt(argument.parse().map_err(|_| {
+                    format!("invalid integer at bytecode line {}", bytecode_line)
+                })?),
                 "PUSH_TEXT" => Instruction::PushText(
                     String::from_utf8(decode_hex(argument).map_err(|error| {
                         format!("invalid text at bytecode line {}: {}", bytecode_line, error)
@@ -1197,23 +1508,10 @@ impl Bytecode {
                 "PUSH_BOOL" => match argument {
                     "0" => Instruction::PushBool(false),
                     "1" => Instruction::PushBool(true),
-                    _ => {
-                        return Err(format!(
-                            "invalid boolean at bytecode line {}",
-                            bytecode_line
-                        ));
-                    }
+                    _ => return Err(format!("invalid boolean at bytecode line {}", bytecode_line)),
                 },
-                "LOAD" => Instruction::Load(
-                    argument
-                        .parse()
-                        .map_err(|_| format!("invalid LOAD at bytecode line {}", bytecode_line))?,
-                ),
-                "STORE" => Instruction::Store(
-                    argument
-                        .parse()
-                        .map_err(|_| format!("invalid STORE at bytecode line {}", bytecode_line))?,
-                ),
+                "LOAD" => Instruction::Load(argument.parse().map_err(|_| format!("invalid LOAD at bytecode line {}", bytecode_line))?),
+                "STORE" => Instruction::Store(argument.parse().map_err(|_| format!("invalid STORE at bytecode line {}", bytecode_line))?),
                 "ADD" => Instruction::Add,
                 "SUB" => Instruction::Subtract,
                 "MUL" => Instruction::Multiply,
@@ -1229,22 +1527,12 @@ impl Bytecode {
                 "GE" => Instruction::GreaterEqual,
                 "PRINT" => Instruction::Print,
                 "POP" => Instruction::Pop,
-                "JUMP_IF_FALSE" => Instruction::JumpIfFalse(argument.parse().map_err(|_| {
-                    format!("invalid JUMP_IF_FALSE at bytecode line {}", bytecode_line)
-                })?),
-                "JUMP" => Instruction::Jump(
-                    argument
-                        .parse()
-                        .map_err(|_| format!("invalid JUMP at bytecode line {}", bytecode_line))?,
-                ),
+                "JUMP_IF_FALSE" => Instruction::JumpIfFalse(argument.parse().map_err(|_| format!("invalid JUMP_IF_FALSE at bytecode line {}", bytecode_line))?),
+                "JUMP" => Instruction::Jump(argument.parse().map_err(|_| format!("invalid JUMP at bytecode line {}", bytecode_line))?),
+                "CALL" => Instruction::Call(argument.parse().map_err(|_| format!("invalid CALL at bytecode line {}", bytecode_line))?),
                 "RETURN" => Instruction::Return,
                 "HALT" => Instruction::Halt,
-                _ => {
-                    return Err(format!(
-                        "unknown opcode '{}' at bytecode line {}",
-                        opcode, bytecode_line
-                    ));
-                }
+                _ => return Err(format!("unknown opcode '{}' at bytecode line {}", opcode, bytecode_line)),
             };
             instructions.push(instruction);
             if instructions.len() > MAX_INSTRUCTIONS {
@@ -1252,12 +1540,14 @@ impl Bytecode {
             }
         }
         let bytecode = Self {
-            local_count,
+            functions,
             instructions,
         };
         bytecode.verify()?;
         Ok(bytecode)
     }
+}
+
 }
 
 fn encode_hex(bytes: &[u8]) -> String {
@@ -1307,68 +1597,85 @@ fn pop_int(stack: &mut Vec<Value>) -> Result<i64, String> {
     }
 }
 
+
+const MAX_CALL_DEPTH: usize = 1_024;
+
+struct CallFrame {
+    function_index: usize,
+    instruction_pointer: usize,
+    locals: Vec<Option<Value>>,
+}
+
 pub fn execute<W: Write>(bytecode: &Bytecode, output: &mut W) -> Result<(), String> {
     bytecode.verify()?;
+    let main_index = bytecode
+        .functions
+        .iter()
+        .position(|function| function.name == "main")
+        .ok_or_else(|| "bytecode is missing main".to_string())?;
+    let main = &bytecode.functions[main_index];
+    let mut frames = vec![CallFrame {
+        function_index: main_index,
+        instruction_pointer: main.entry,
+        locals: vec![None; main.local_count as usize],
+    }];
     let mut stack: Vec<Value> = Vec::new();
-    let mut locals: Vec<Option<Value>> = vec![None; bytecode.local_count as usize];
-    let mut instruction_pointer = 0usize;
 
-    while instruction_pointer < bytecode.instructions.len() {
-        let instruction = &bytecode.instructions[instruction_pointer];
+    while !frames.is_empty() {
+        let (function_index, instruction_index) = {
+            let frame = frames.last_mut().expect("call stack is non-empty");
+            let function = &bytecode.functions[frame.function_index];
+            if frame.instruction_pointer < function.entry || frame.instruction_pointer >= function.end {
+                return Err(format!("instruction pointer escaped function '{}'", function.name));
+            }
+            let index = frame.instruction_pointer;
+            frame.instruction_pointer += 1;
+            (frame.function_index, index)
+        };
+        let instruction = bytecode.instructions[instruction_index].clone();
         match instruction {
-            Instruction::PushInt(value) => stack.push(Value::Int(*value)),
-            Instruction::PushText(value) => stack.push(Value::Text(value.clone())),
-            Instruction::PushBool(value) => stack.push(Value::Bool(*value)),
+            Instruction::PushInt(value) => stack.push(Value::Int(value)),
+            Instruction::PushText(value) => stack.push(Value::Text(value)),
+            Instruction::PushBool(value) => stack.push(Value::Bool(value)),
             Instruction::Load(slot) => {
-                let value = locals
-                    .get(*slot as usize)
+                let frame = frames.last().expect("active frame exists");
+                let value = frame
+                    .locals
+                    .get(slot as usize)
                     .and_then(Option::as_ref)
                     .cloned()
-                    .ok_or_else(|| {
-                        format!("read of uninitialized or invalid local slot {}", slot)
-                    })?;
+                    .ok_or_else(|| format!("read of uninitialized or invalid local slot {}", slot))?;
                 stack.push(value);
             }
             Instruction::Store(slot) => {
                 let value = pop_value(&mut stack)?;
-                let destination = locals
-                    .get_mut(*slot as usize)
+                let frame = frames.last_mut().expect("active frame exists");
+                let destination = frame
+                    .locals
+                    .get_mut(slot as usize)
                     .ok_or_else(|| format!("invalid local slot {}", slot))?;
                 *destination = Some(value);
             }
             Instruction::Add => {
                 let right = pop_int(&mut stack)?;
                 let left = pop_int(&mut stack)?;
-                stack.push(Value::Int(
-                    left.checked_add(right)
-                        .ok_or_else(|| "integer overflow in '+'".to_string())?,
-                ));
+                stack.push(Value::Int(left.checked_add(right).ok_or_else(|| "integer overflow in '+'".to_string())?));
             }
             Instruction::Subtract => {
                 let right = pop_int(&mut stack)?;
                 let left = pop_int(&mut stack)?;
-                stack.push(Value::Int(
-                    left.checked_sub(right)
-                        .ok_or_else(|| "integer overflow in '-'".to_string())?,
-                ));
+                stack.push(Value::Int(left.checked_sub(right).ok_or_else(|| "integer overflow in '-'".to_string())?));
             }
             Instruction::Multiply => {
                 let right = pop_int(&mut stack)?;
                 let left = pop_int(&mut stack)?;
-                stack.push(Value::Int(
-                    left.checked_mul(right)
-                        .ok_or_else(|| "integer overflow in '*'".to_string())?,
-                ));
+                stack.push(Value::Int(left.checked_mul(right).ok_or_else(|| "integer overflow in '*'".to_string())?));
             }
             Instruction::Divide => {
                 let right = pop_int(&mut stack)?;
                 let left = pop_int(&mut stack)?;
                 let result = left.checked_div(right).ok_or_else(|| {
-                    if right == 0 {
-                        "division by zero".to_string()
-                    } else {
-                        "integer overflow in '/'".to_string()
-                    }
+                    if right == 0 { "division by zero".to_string() } else { "integer overflow in '/'".to_string() }
                 })?;
                 stack.push(Value::Int(result));
             }
@@ -1376,21 +1683,13 @@ pub fn execute<W: Write>(bytecode: &Bytecode, output: &mut W) -> Result<(), Stri
                 let right = pop_int(&mut stack)?;
                 let left = pop_int(&mut stack)?;
                 let result = left.checked_rem(right).ok_or_else(|| {
-                    if right == 0 {
-                        "remainder by zero".to_string()
-                    } else {
-                        "integer overflow in '%'".to_string()
-                    }
+                    if right == 0 { "remainder by zero".to_string() } else { "integer overflow in '%'".to_string() }
                 })?;
                 stack.push(Value::Int(result));
             }
             Instruction::Negate => {
                 let value = pop_int(&mut stack)?;
-                stack.push(Value::Int(
-                    value
-                        .checked_neg()
-                        .ok_or_else(|| "integer overflow in unary '-'".to_string())?,
-                ));
+                stack.push(Value::Int(value.checked_neg().ok_or_else(|| "integer overflow in unary '-'".to_string())?));
             }
             Instruction::Not => match pop_value(&mut stack)? {
                 Value::Bool(value) => stack.push(Value::Bool(!value)),
@@ -1400,16 +1699,9 @@ pub fn execute<W: Write>(bytecode: &Bytecode, output: &mut W) -> Result<(), Stri
                 let right = pop_value(&mut stack)?;
                 let left = pop_value(&mut stack)?;
                 let equal = left == right;
-                stack.push(Value::Bool(if matches!(instruction, Instruction::Equal) {
-                    equal
-                } else {
-                    !equal
-                }));
+                stack.push(Value::Bool(if matches!(instruction, Instruction::Equal) { equal } else { !equal }));
             }
-            Instruction::Less
-            | Instruction::LessEqual
-            | Instruction::Greater
-            | Instruction::GreaterEqual => {
+            Instruction::Less | Instruction::LessEqual | Instruction::Greater | Instruction::GreaterEqual => {
                 let right = pop_int(&mut stack)?;
                 let left = pop_int(&mut stack)?;
                 let result = match instruction {
@@ -1434,25 +1726,49 @@ pub fn execute<W: Write>(bytecode: &Bytecode, output: &mut W) -> Result<(), Stri
             }
             Instruction::JumpIfFalse(target) => match pop_value(&mut stack)? {
                 Value::Bool(false) => {
-                    instruction_pointer = *target;
-                    continue;
+                    frames.last_mut().expect("active frame exists").instruction_pointer = target;
                 }
                 Value::Bool(true) => {}
-                _ => {
-                    return Err(
-                        "runtime type mismatch: branch condition must be boolean".to_string()
-                    );
-                }
+                _ => return Err("runtime type mismatch: branch condition must be boolean".to_string()),
             },
             Instruction::Jump(target) => {
-                instruction_pointer = *target;
-                continue;
+                frames.last_mut().expect("active frame exists").instruction_pointer = target;
             }
-            Instruction::Return | Instruction::Halt => return Ok(()),
+            Instruction::Call(target) => {
+                if frames.len() >= MAX_CALL_DEPTH {
+                    return Err("maximum function call depth exceeded".to_string());
+                }
+                let callee = &bytecode.functions[target];
+                let mut arguments = Vec::with_capacity(callee.parameter_types.len());
+                for _ in 0..callee.parameter_types.len() {
+                    arguments.push(pop_value(&mut stack)?);
+                }
+                arguments.reverse();
+                let mut locals = vec![None; callee.local_count as usize];
+                for (slot, value) in arguments.into_iter().enumerate() {
+                    locals[slot] = Some(value);
+                }
+                frames.push(CallFrame {
+                    function_index: target,
+                    instruction_pointer: callee.entry,
+                    locals,
+                });
+            }
+            Instruction::Return => {
+                frames.pop();
+                if frames.is_empty() {
+                    return Ok(());
+                }
+            }
+            Instruction::Halt => {
+                if bytecode.functions[function_index].name != "main" {
+                    return Err("HALT is only valid in main".to_string());
+                }
+                return Ok(());
+            }
         }
-        instruction_pointer += 1;
     }
-    Err("execution reached the end of bytecode without HALT or RETURN".to_string())
+    Err("execution ended without HALT or RETURN".to_string())
 }
 
 #[cfg(test)]
