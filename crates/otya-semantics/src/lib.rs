@@ -239,7 +239,12 @@ impl Checker {
                 let annotation = value_type.as_ref().map(|path| self.resolve_type(path));
                 let inferred = self.check_expression(value, annotation.as_ref());
                 if let Some(expected) = annotation.as_ref() {
-                    self.expect_type(expected.clone(), inferred.clone(), value.span(), "binding value");
+                    self.expect_type(
+                        expected.clone(),
+                        inferred.clone(),
+                        value.span(),
+                        "binding value",
+                    );
                 }
                 let final_type = annotation.unwrap_or(inferred);
                 self.insert_binding(
@@ -724,13 +729,17 @@ mod tests {
     #[test]
     fn rejects_type_mismatch_in_binding_annotation() {
         let errors = checked("fn main() { let enabled: Bool = 1; }").unwrap_err();
-        assert!(errors.iter().any(|error| error.message.contains("binding value expects Bool")));
+        assert!(errors
+            .iter()
+            .any(|error| error.message.contains("binding value expects Bool")));
     }
 
     #[test]
     fn rejects_type_mismatch_in_return_value() {
         let errors = checked("fn answer() -> I32 { return true; } fn main() {}").unwrap_err();
-        assert!(errors.iter().any(|error| error.message.contains("return value expects I32")));
+        assert!(errors
+            .iter()
+            .any(|error| error.message.contains("return value expects I32")));
     }
 
     #[test]
