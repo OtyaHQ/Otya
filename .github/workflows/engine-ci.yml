@@ -52,6 +52,9 @@ jobs:
           cargo run --quiet -p otya-language -- build examples/language/hello.ot
           bytecode_output="$(cargo run --quiet -p otya-language -- run examples/language/.otya/build/hello.otbc)"
           test "$bytecode_output" = "1350"
+          control_output="$(cargo run --quiet -p otya-language -- run examples/language/control_flow.ot)"
+          test "$control_output" = "$(printf '0\none\n2')"
+          cargo run --quiet -p otya-language -- check examples/language/control_flow.ot
 
       - name: CLI local diagnostics smoke tests
         run: |
