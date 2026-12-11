@@ -130,6 +130,7 @@ Repository visibility does not by itself grant permission to reuse, redistribute
 ## Start here
 
 - [Unified Otya platform and ecosystem architecture](docs/OTYA_UNIFIED_PLATFORM_ARCHITECTURE.md)
+- [Product and repository map](docs/OTYA_PRODUCT_REPOSITORY_MAP.md)
 - [Engine architecture](docs/ARCHITECTURE.md)
 - [Otya Language 0.1 and bootstrap compiler](docs/OTYA_LANGUAGE_V0_1.md)
 - [Otya brand and product identity](docs/BRAND_AND_PRODUCT_IDENTITY.md)
