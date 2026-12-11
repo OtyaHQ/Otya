@@ -14,3 +14,7 @@ serde_json.workspace = true
 sha2.workspace = true
 subtle.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+otya-engine-storage-sqlite = { path = "../otya-engine-storage-sqlite" }
+rustix.workspace = true
