@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 use std::{
-    fs, io,
+    fs,
     path::{Path, PathBuf},
     process::ExitCode,
 };
@@ -534,7 +534,7 @@ fn run_language_command(command: LanguageCommand) -> Result<(), String> {
                 let source = fs::read_to_string(&input)
                     .map_err(|error| format!("cannot read '{}': {error}", input.display()))?;
                 let bytecode = Bytecode::deserialize(&source)?;
-                return execute(&bytecode, &mut io::stdout().lock());
+                return execute(&bytecode, &mut std::io::stdout().lock());
             }
             let source_path = resolve_language_source(&input)?;
             let bytecode = compile_language_file(&source_path)?;
@@ -638,6 +638,33 @@ fn create_language_project(name: &str) -> Result<(), String> {
     println!("Created Otya project '{}'.", name);
     println!("Next: cd {} && otya lang check", name);
     Ok(())
+}
+
+#[cfg(test)]
+mod language_cli_tests {
+    use super::*;
+
+    #[test]
+    fn parses_language_commands_under_the_unified_cli() {
+        let cli = Cli::try_parse_from(["otya", "lang", "check", "sample"]).unwrap();
+        match cli.command {
+            Command::Lang {
+                command: LanguageCommand::Check { input },
+            } => assert_eq!(input, PathBuf::from("sample")),
+            other => panic!("unexpected parsed command: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn accepts_language_as_a_cli_alias() {
+        let cli = Cli::try_parse_from(["otya", "language", "doctor"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Lang {
+                command: LanguageCommand::Doctor
+            }
+        ));
+    }
 }
 
 #[derive(serde::Serialize)]
