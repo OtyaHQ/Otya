@@ -1,0 +1,94 @@
+# Opoint customer-owned deployment profile (initial resource contract).
+# This file declares resource names and bindings only. It contains no account IDs,
+# provider credentials, secrets, customer data, or production approval.
+schema_version = "otya.deployment/v1"
+
+[application]
+id = "opoint"
+name = "Opoint"
+version = "0.1.0"
+
+[deployment]
+provider = "cloudflare"
+environment = "production"
+
+[[resources]]
+id = "api"
+kind = "worker"
+name = "opoint-api"
+required = true
+
+[[resources.bindings]]
+name = "DB"
+target = "database"
+
+[[resources.bindings]]
+name = "PRIVATE_FILES"
+target = "private-files"
+
+[[resources.bindings]]
+name = "EVENTS"
+target = "events"
+
+[[resources.bindings]]
+name = "REALTIME"
+target = "realtime"
+
+[[resources]]
+id = "database"
+kind = "d1_database"
+name = "opoint-primary"
+required = true
+
+[[resources]]
+id = "private-files"
+kind = "r2_bucket"
+name = "opoint-private-files"
+required = true
+
+[[resources]]
+id = "events"
+kind = "queue"
+name = "opoint-events"
+required = true
+
+[[resources]]
+id = "realtime"
+kind = "durable_object_namespace"
+name = "opoint-realtime"
+required = true
+
+[[resources]]
+id = "dashboard"
+kind = "worker"
+name = "opoint-dashboard"
+required = true
+
+[[resources.bindings]]
+name = "API"
+target = "api"
+
+[[secrets]]
+name = "OPOINT_SESSION_SIGNING_KEY"
+required = true
+description = "Customer-generated signing secret for Opoint sessions."
+
+[[secrets]]
+name = "EGO_SMS_API_KEY"
+required = false
+description = "Customer-owned EgoSMS credential for business SMS delivery."
+
+[[secrets]]
+name = "MTN_MOMO_CLIENT_SECRET"
+required = false
+description = "Customer-owned MTN Mobile Money sandbox or production credential."
+
+[[secrets]]
+name = "AIRTEL_MONEY_CLIENT_SECRET"
+required = false
+description = "Customer-owned Airtel Money sandbox or production credential."
+
+[[secrets]]
+name = "INTERSWITCH_CLIENT_SECRET"
+required = false
+description = "Customer-owned Interswitch product credential."
