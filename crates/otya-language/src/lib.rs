@@ -1602,6 +1602,7 @@ impl Bytecode {
                 if parameter_types.is_empty() { "-" } else { &parameter_types },
                 return_type
             ));
+        }
         output.push_str("INSTRUCTIONS\n");
         for instruction in &self.instructions {
             let line = match instruction {
@@ -2187,6 +2188,63 @@ mod tests {
             }
         "#;
         assert_eq!(run_source(source).unwrap(), "Otya\n3\n");
+    }
+
+    #[test]
+    fn supports_typed_return_values_and_calls_inside_expressions() {
+        let source = r#"
+            use std::io;
+            fn main() {
+                let total: I32 = add(20, multiply(3, 4));
+                let message: Text = choose(true);
+                io::println(total);
+                io::println(message);
+            }
+            fn add(left: I32, right: I32) -> I32 {
+                return left + right;
+            }
+            fn multiply(left: I32, right: I32) -> I32 {
+                return left * right;
+            }
+            fn choose(enabled: Bool) -> Text {
+                if enabled {
+                    return "enabled";
+                } else {
+                    return "disabled";
+                }
+            }
+        "#;
+        let bytecode = compile_source(source).unwrap();
+        let decoded = Bytecode::deserialize(&bytecode.serialize()).unwrap();
+        let mut output = Vec::new();
+        execute(&decoded, &mut output).unwrap();
+        assert_eq!(String::from_utf8(output).unwrap(), "56\nenabled\n");
+    }
+
+    #[test]
+    fn rejects_wrong_and_missing_function_return_values() {
+        let wrong = compile_source("fn main() {} fn value() -> Text { return 7; }")
+            .unwrap_err()
+            .to_string();
+        assert!(wrong.contains("return expects Text"));
+
+        let missing = compile_source("fn main() {} fn value() -> I32 { if true { return 7; } }")
+            .unwrap_err()
+            .to_string();
+        assert!(missing.contains("must return Some(Int) on every reachable path"));
+
+        let missing_expression = compile_source("fn main() {} fn value() -> I32 { return; }")
+            .unwrap_err()
+            .to_string();
+        assert!(missing_expression.contains("must return a value of type Int"));
+    }
+
+    #[test]
+    fn rejects_unit_functions_used_as_values() {
+        let error = compile_source("fn main() { let result = announce(); } fn announce() {}")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("Unit function 'announce' cannot be used as a value"));
     }
 
     #[test]
