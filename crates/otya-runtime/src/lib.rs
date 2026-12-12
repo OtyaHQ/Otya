@@ -8,7 +8,9 @@
 use std::convert::TryFrom;
 use std::io::{self, Write};
 
-use wasmtime::{Caller, Config, Context as _, Engine, Error, Extern, Linker, Module, Result, Store};
+use wasmtime::{
+    Caller, Config, Context as _, Engine, Error, Extern, Linker, Module, Result, Store,
+};
 
 /// Run a compiled Otya WebAssembly module with a deterministic fuel budget.
 pub fn run(wasm: &[u8], fuel: u64) -> Result<()> {
@@ -64,7 +66,8 @@ fn write_guest_output(
     length: i32,
     newline: bool,
 ) -> Result<()> {
-    let start = usize::try_from(pointer).map_err(|_| Error::msg("negative guest memory address"))?;
+    let start =
+        usize::try_from(pointer).map_err(|_| Error::msg("negative guest memory address"))?;
     let size = usize::try_from(length).map_err(|_| Error::msg("negative guest output length"))?;
     let end = start
         .checked_add(size)
