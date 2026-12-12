@@ -8,8 +8,7 @@
 use std::convert::TryFrom;
 use std::io::{self, Write};
 
-use anyhow::{anyhow, Context, Result};
-use wasmtime::{Caller, Config, Engine, Extern, Linker, Module, Store};
+use wasmtime::{Caller, Config, Context as _, Engine, Error, Extern, Linker, Module, Result, Store};
 
 /// Run a compiled Otya WebAssembly module with a deterministic fuel budget.
 pub fn run(wasm: &[u8], fuel: u64) -> Result<()> {
@@ -24,7 +23,7 @@ pub fn run(wasm: &[u8], fuel: u64) -> Result<()> {
         .func_wrap(
             "otya",
             "print",
-            |caller: Caller<'_, ()>, pointer: i32, length: i32| {
+            |mut caller: Caller<'_, ()>, pointer: i32, length: i32| {
                 write_guest_output(caller, pointer, length, false)
             },
         )
@@ -33,7 +32,7 @@ pub fn run(wasm: &[u8], fuel: u64) -> Result<()> {
         .func_wrap(
             "otya",
             "println",
-            |caller: Caller<'_, ()>, pointer: i32, length: i32| {
+            |mut caller: Caller<'_, ()>, pointer: i32, length: i32| {
                 write_guest_output(caller, pointer, length, true)
             },
         )
@@ -60,26 +59,26 @@ pub fn run(wasm: &[u8], fuel: u64) -> Result<()> {
 }
 
 fn write_guest_output(
-    caller: Caller<'_, ()>,
+    mut caller: Caller<'_, ()>,
     pointer: i32,
     length: i32,
     newline: bool,
 ) -> Result<()> {
-    let start = usize::try_from(pointer).map_err(|_| anyhow!("negative guest memory address"))?;
-    let size = usize::try_from(length).map_err(|_| anyhow!("negative guest output length"))?;
+    let start = usize::try_from(pointer).map_err(|_| Error::msg("negative guest memory address"))?;
+    let size = usize::try_from(length).map_err(|_| Error::msg("negative guest output length"))?;
     let end = start
         .checked_add(size)
-        .ok_or_else(|| anyhow!("guest output range overflowed"))?;
+        .ok_or_else(|| Error::msg("guest output range overflowed"))?;
 
     let memory = caller
         .get_export("memory")
         .and_then(Extern::into_memory)
-        .ok_or_else(|| anyhow!("Otya module did not export linear memory"))?;
+        .ok_or_else(|| Error::msg("Otya module did not export linear memory"))?;
 
     let bytes = memory
         .data(&caller)
         .get(start..end)
-        .ok_or_else(|| anyhow!("guest output exceeded its linear memory"))?
+        .ok_or_else(|| Error::msg("guest output exceeded its linear memory"))?
         .to_vec();
 
     let mut stdout = io::stdout().lock();
