@@ -107,6 +107,8 @@ mod tests {
     fn rejects_module_without_main_export() {
         let wasm = wat::parse_str("(module)").expect("test WAT should compile");
         let error = run(&wasm, 1000).expect_err("module without main must fail");
-        assert!(error.to_string().contains("export a parameterless main function"));
+        assert!(error
+            .to_string()
+            .contains("export a parameterless main function"));
     }
 }
