@@ -7,5 +7,4 @@ rust-version.workspace = true
 description = "Wasmtime-based host runtime for Otya WebAssembly programs."
 
 [dependencies]
-anyhow = "1.0"
 wasmtime = { version = "51.0.1", default-features = false, features = ["anyhow", "cranelift", "runtime", "std"] }
