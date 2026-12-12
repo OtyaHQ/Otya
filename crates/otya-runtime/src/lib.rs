@@ -8,9 +8,7 @@
 use std::convert::TryFrom;
 use std::io::{self, Write};
 
-use wasmtime::{
-    Caller, Config, Engine, Error, Extern, Linker, Module, Result, Store,
-};
+use wasmtime::{Caller, Config, Engine, Error, Extern, Linker, Module, Result, Store};
 use wasmtime::anyhow::Context as _;
 use wasmtime::error::Context as _;
 
