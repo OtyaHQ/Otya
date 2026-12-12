@@ -173,13 +173,9 @@ impl<'a> ModuleGenerator<'a> {
 
         for function in &self.program.functions {
             let signature = self.signatures[&function.name].clone();
-            let generated = FunctionGenerator::new(
-                function,
-                &signature,
-                &self.signatures,
-                &self.literals,
-            )
-            .generate()?;
+            let generated =
+                FunctionGenerator::new(function, &signature, &self.signatures, &self.literals)
+                    .generate()?;
             output.push_str(&generated);
         }
 
@@ -335,9 +331,7 @@ fn collect_expression_literals(
             }
         }
         Expression::Call {
-            callee,
-            arguments,
-            ..
+            callee, arguments, ..
         } => {
             collect_expression_literals(callee, literals, order, next_offset);
             for argument in arguments {
@@ -521,9 +515,7 @@ fn infer_expression_type(
             UnaryOperator::Not => ValueType::Bool,
             UnaryOperator::Negate => infer_expression_type(operand, scopes, signatures),
         },
-        Expression::Binary {
-            left, operator, ..
-        } => match operator {
+        Expression::Binary { left, operator, .. } => match operator {
             BinaryOperator::Equal
             | BinaryOperator::NotEqual
             | BinaryOperator::Less
@@ -613,13 +605,12 @@ impl<'a> FunctionGenerator<'a> {
     fn compile_statement(&mut self, statement: &Statement) -> Result<String, Vec<Diagnostic>> {
         match statement {
             Statement::Let {
-                name,
-                value,
-                span,
-                ..
+                name, value, span, ..
             } => {
                 let Some(slot) = self.planner.let_slots.get(&span.start).cloned() else {
-                    return Err(self.error("internal compiler error: local slot was not planned", *span));
+                    return Err(
+                        self.error("internal compiler error: local slot was not planned", *span)
+                    );
                 };
                 let expression = self.compile_expression(value)?;
                 let store = local_set(&slot);
@@ -628,9 +619,7 @@ impl<'a> FunctionGenerator<'a> {
                 }
                 Ok(join_instructions([expression, store]))
             }
-            Statement::Assignment {
-                target, value, ..
-            } => {
+            Statement::Assignment { target, value, .. } => {
                 let Some(name) = target.segments.first() else {
                     return Err(self.error("invalid assignment target", target.span));
                 };
@@ -723,9 +712,7 @@ impl<'a> FunctionGenerator<'a> {
                     literal.offset, literal.length
                 ))
             }
-            Expression::Bool(value, _) => {
-                Ok(format!("(i32.const {})", if *value { 1 } else { 0 }))
-            }
+            Expression::Bool(value, _) => Ok(format!("(i32.const {})", if *value { 1 } else { 0 })),
             Expression::Call {
                 callee,
                 arguments,
@@ -742,10 +729,9 @@ impl<'a> FunctionGenerator<'a> {
                     .ok_or_else(|| self.error("unsupported unary operand type", *span))?;
                 let operand_code = self.compile_expression(operand)?;
                 match operator {
-                    UnaryOperator::Not => Ok(join_instructions([
-                        operand_code,
-                        "(i32.eqz)".to_string(),
-                    ])),
+                    UnaryOperator::Not => {
+                        Ok(join_instructions([operand_code, "(i32.eqz)".to_string()]))
+                    }
                     UnaryOperator::Negate => {
                         let zero = if prefix == "f32" || prefix == "f64" {
                             format!("({prefix}.const 0.0)")
@@ -786,10 +772,7 @@ impl<'a> FunctionGenerator<'a> {
             } else {
                 "$otya_print"
             };
-            return Ok(join_instructions([
-                argument,
-                format!("(call {function})"),
-            ]));
+            return Ok(join_instructions([argument, format!("(call {function})")]));
         }
 
         if path.segments.len() != 1 {
@@ -838,7 +821,10 @@ impl<'a> FunctionGenerator<'a> {
 
         let value_type = self.expression_type(left);
         if value_type == ValueType::Text {
-            return Err(self.error("Text comparisons are not in the initial code-generation subset", span));
+            return Err(self.error(
+                "Text comparisons are not in the initial code-generation subset",
+                span,
+            ));
         }
         let prefix = value_type
             .wasm_prefix()
@@ -876,7 +862,13 @@ fn binary_instruction(operator: BinaryOperator, value_type: &ValueType) -> Optio
     let unsigned = matches!(value_type, Ty::U32 | Ty::U64);
 
     match operator {
-        Op::Add => Some(match prefix { "i32" => "add", "i64" => "add", "f32" => "add", "f64" => "add", _ => return None }),
+        Op::Add => Some(match prefix {
+            "i32" => "add",
+            "i64" => "add",
+            "f32" => "add",
+            "f64" => "add",
+            _ => return None,
+        }),
         Op::Subtract => Some("sub"),
         Op::Multiply => Some("mul"),
         Op::Divide => Some(match prefix {
@@ -890,10 +882,34 @@ fn binary_instruction(operator: BinaryOperator, value_type: &ValueType) -> Optio
         }),
         Op::Equal => Some("eq"),
         Op::NotEqual => Some("ne"),
-        Op::Less => Some(if prefix.starts_with('f') { "lt" } else if unsigned { "lt_u" } else { "lt_s" }),
-        Op::LessEqual => Some(if prefix.starts_with('f') { "le" } else if unsigned { "le_u" } else { "le_s" }),
-        Op::Greater => Some(if prefix.starts_with('f') { "gt" } else if unsigned { "gt_u" } else { "gt_s" }),
-        Op::GreaterEqual => Some(if prefix.starts_with('f') { "ge" } else if unsigned { "ge_u" } else { "ge_s" }),
+        Op::Less => Some(if prefix.starts_with('f') {
+            "lt"
+        } else if unsigned {
+            "lt_u"
+        } else {
+            "lt_s"
+        }),
+        Op::LessEqual => Some(if prefix.starts_with('f') {
+            "le"
+        } else if unsigned {
+            "le_u"
+        } else {
+            "le_s"
+        }),
+        Op::Greater => Some(if prefix.starts_with('f') {
+            "gt"
+        } else if unsigned {
+            "gt_u"
+        } else {
+            "gt_s"
+        }),
+        Op::GreaterEqual => Some(if prefix.starts_with('f') {
+            "ge"
+        } else if unsigned {
+            "ge_u"
+        } else {
+            "ge_s"
+        }),
         Op::And | Op::Or => None,
     }
 }
@@ -926,9 +942,7 @@ fn is_print_path(path: &Path) -> bool {
     };
     (last == "print" || last == "println")
         && (path.segments.len() == 2 && path.segments[0] == "io"
-            || path.segments.len() == 3
-                && path.segments[0] == "std"
-                && path.segments[1] == "io")
+            || path.segments.len() == 3 && path.segments[0] == "std" && path.segments[1] == "io")
 }
 
 fn join_instructions(parts: impl IntoIterator<Item = String>) -> String {
@@ -988,8 +1002,9 @@ fn main() {
 
     #[test]
     fn rejects_text_comparison_until_its_runtime_representation_is_defined() {
-        let program = parse("fn main() { let a: Text = \"x\"; let b: Text = \"y\"; let same = a == b; }")
-            .expect("test source should parse");
+        let program =
+            parse("fn main() { let a: Text = \"x\"; let b: Text = \"y\"; let same = a == b; }")
+                .expect("test source should parse");
         let error = compile(&program).expect_err("Text comparison is not code-generated yet");
         assert!(error[0].message.contains("Text comparisons"));
     }
