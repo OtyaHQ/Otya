@@ -2,7 +2,7 @@
 
 **Otya is an integrated systems platform, language and operating environment.**
 
-> Status: experimental foundation. This repository currently establishes architecture and language direction. It is not a released operating system, production engine, or security-certified runtime.
+> Status: experimental prototype. The Rust bootstrap now includes an `.ot` lexer/parser, static name resolution and type checking, a CLI check command, automated tests and CI. It is not yet a WebAssembly code-generating compiler, executable Otya runtime, installable engine, released operating system or security-certified platform.
 
 ## One platform, several layers
 
@@ -44,7 +44,7 @@ These are starting decisions for the prototype. They must be validated with work
 
 ## Example direction
 
-The following is proposed Otya 0.1 syntax. It is a language design example, not a claim that the compiler already runs it.
+The following Otya 0.1 example is accepted by the current parser and static type checker. It is not yet compiled to WebAssembly or executed.
 
 ~~~ot
 module hello;
@@ -58,24 +58,20 @@ fn main() {
 
 The .ot extension identifies Otya source code. Configuration and package metadata remain structured data files such as otya.toml; not every file needs to use .ot.
 
-## Target repository layout
+## Current source tree
 
 ~~~text
 otya/
-  compiler/       # lexer, parser, type checker and code generation
-  runtime/        # Wasm execution and capability host
-  engine/         # services, system APIs and lifecycle management
-  std/            # Otya standard library
-  tools/          # CLI, formatter, test runner and package manager
-  sdk/            # public interfaces and development tooling
-  os/             # Linux integration and Otya OS composition
-  installer/      # engine installer and future OS image tooling
-  docs/           # architecture, language and security specifications
-  examples/       # small .ot programs
-  tests/          # compiler, runtime and compatibility tests
+  crates/
+    otya-syntax/   # implemented initial lexer, parser, AST and diagnostics
+    otya-cli/      # implemented syntax-check command
+  .github/
+    workflows/     # Rust formatting and test checks
+  docs/            # architecture, language and security specifications
+  examples/        # .ot source examples
 ~~~
 
-This is the intended architecture, not yet the implemented directory tree.
+The runtime, compiler type-checker/code generator, standard library, engine services, SDK, OS composition and installer remain planned work.
 
 ## Boundaries with the existing Otya ecosystem
 
@@ -94,7 +90,7 @@ Third-party APIs and services are integrations, not guarantees. An adapter must 
 
 ## Development status
 
-The first milestones are architecture and language specification, a Rust bootstrap compiler, a constrained runtime, a small standard library and reproducible tests. The installable engine comes after those core contracts work.
+The architecture and language draft are in place. The Rust bootstrap tokenizes and parses `.ot` source, performs static name resolution and type checking for functions, primitive types, local variables, mutability, calls, conditions and return paths, and exposes `otya check <file.ot>`. Parser and semantic tests run through GitHub Actions. The next compiler milestone is a verified WebAssembly code-generation target. Runtime execution, capability enforcement, engine services and OS packaging have not been implemented yet.
 
 No release should be described as production-ready until its supported platforms, installation and recovery flows, upgrade behavior, security boundaries, compatibility policy and test evidence are published.
 

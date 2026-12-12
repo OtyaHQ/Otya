@@ -1,0 +1,10 @@
+[package]
+name = "otya-semantics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Name resolution and static type checking for the Otya language."
+
+[dependencies]
+otya-syntax = { path = "../otya-syntax" }
