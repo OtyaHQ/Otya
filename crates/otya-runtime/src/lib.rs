@@ -9,8 +9,10 @@ use std::convert::TryFrom;
 use std::io::{self, Write};
 
 use wasmtime::{
-    Caller, Config, Context as _, Engine, Error, Extern, Linker, Module, Result, Store,
+    Caller, Config, Engine, Error, Extern, Linker, Module, Result, Store,
 };
+use wasmtime::anyhow::Context as _;
+use wasmtime::error::Context as _;
 
 /// Run a compiled Otya WebAssembly module with a deterministic fuel budget.
 pub fn run(wasm: &[u8], fuel: u64) -> Result<()> {
